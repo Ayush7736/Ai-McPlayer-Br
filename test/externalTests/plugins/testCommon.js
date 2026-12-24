@@ -113,9 +113,15 @@ function inject (bot, wrap) {
     const gameModePromise = onceWithCleanup(bot._client, 'game_state_change', {
       timeout,
       checkCondition: (packet) => {
-        // reason is 3 (number) on old versions, 'change_game_mode' (string) on new
-        const isGameModeChange = packet.reason === 3 || packet.reason === 'change_game_mode'
-        return isGameModeChange && Math.floor(packet.gameMode) === modeId
+        // Protocols have used numeric and string reason names across versions.
+        const reason = packet.reason
+        const isGameModeChange = reason === 3 ||
+          (typeof reason === 'string' && /game.?mode/i.test(reason))
+        const packetMode = packet.gameMode ?? packet.gamemode
+        const receivedMode = typeof packetMode === 'string'
+          ? ['survival', 'creative', 'adventure', 'spectator'].indexOf(packetMode.toLowerCase())
+          : Math.floor(packetMode)
+        return isGameModeChange && receivedMode === modeId
       }
     })
     wrap.writeServer(`gamemode ${mode} flatbot\n`)
