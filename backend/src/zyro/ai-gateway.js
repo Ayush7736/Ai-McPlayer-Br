@@ -6,6 +6,8 @@ export class AIGateway {
   constructor({
     apiKey = process.env.OPENROUTER_API_KEY,
     model = process.env.OPENROUTER_MODEL || "openrouter/free",
+    brokerUrl = process.env.HYPERMIND_URL,
+    brokerToken = process.env.HYPERMIND_TOKEN,
     dailyLimit = Number(process.env.AI_DAILY_LIMIT || 35),
     perMinuteLimit = Number(process.env.AI_PER_MINUTE_LIMIT || 12),
     concurrency = 1,
@@ -16,6 +18,8 @@ export class AIGateway {
   } = {}) {
     this.apiKey = apiKey;
     this.model = model;
+    this.brokerUrl = String(brokerUrl || "").replace(/\\/$/, "");
+    this.brokerToken = brokerToken || "";
     this.dailyLimit = Math.max(0, Math.min(45, dailyLimit));
     this.perMinuteLimit = Math.max(1, Math.min(18, perMinuteLimit));
     this.concurrency = Math.max(1, concurrency);
@@ -38,7 +42,8 @@ export class AIGateway {
     this.#rollDay();
     this.#rollMinute();
     return {
-      enabled: Boolean(this.apiKey),
+      enabled: Boolean(this.apiKey || (this.brokerUrl && this.brokerToken)),
+      brokered: Boolean(this.brokerUrl && this.brokerToken),
       model: this.model,
       dailyUsed: this.dailyCount,
       dailyLimit: this.dailyLimit,
@@ -51,7 +56,11 @@ export class AIGateway {
   }
 
   async complete({ key, system, user, maxTokens = 180, temperature = 0.25 }) {
-    if (!this.apiKey || !key) return null;
+    if (!key) return null;
+    if (this.brokerUrl && this.brokerToken) {
+      return this.#completeThroughBroker({ key, system, user, maxTokens, temperature });
+    }
+    if (!this.apiKey) return null;
     const cacheKey = key + ":" + simpleHash(system + "|" + user);
     for (const [entryKey, entry] of this.cache) {
       if (entry.expires <= Date.now()) this.cache.delete(entryKey);
@@ -109,6 +118,29 @@ export class AIGateway {
         this.active--;
         this.#drain();
       });
+    }
+  }
+
+  async #completeThroughBroker({ key, system, user, maxTokens, temperature }) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const response = await fetch(this.brokerUrl + "/v1/complete", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: "Bearer " + this.brokerToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ key, system, user, maxTokens, temperature }),
+      });
+      if (!response.ok) return null;
+      const payload = await response.json();
+      return typeof payload.text === "string" ? payload.text : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
