@@ -142,7 +142,7 @@ function createBotRuntime(config) {
     const mode = voiceOutput.mode;
     if (!voiceOutput.isEnabled() || mode === "text" || mode === "both") sendText();
     if (voiceOutput.isEnabled() && mode !== "text") {
-      void voiceOutput.speak({ botUsername: config.username, text, voice: config.voice || personality.voice })
+      void voiceOutput.speak({ botUsername: bot.username, text, voice: config.voice || personality.voice })
         .then((spoken) => { if (!spoken && mode === "voice") sendText(); });
     }
   }
