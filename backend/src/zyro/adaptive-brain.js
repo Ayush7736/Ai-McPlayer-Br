@@ -53,13 +53,20 @@ export class AdaptiveBrain {
   async save() {
     if (!this.dirty) return;
     this.saveChain = this.saveChain.then(async () => {
-      await mkdir(dirname(this.file), { recursive: true });
+      // Snapshot and clear dirty before awaiting I/O. New outcomes recorded
+      // during the write set dirty again and will be included in the next save.
       const serializable = Object.fromEntries([...this.table].map(([state, actions]) =>
         [state, Object.fromEntries(actions)]));
-      const temp = this.file + ".tmp";
-      await writeFile(temp, JSON.stringify(serializable), "utf8");
-      await rename(temp, this.file);
       this.dirty = false;
+      const temp = this.file + ".tmp";
+      try {
+        await mkdir(dirname(this.file), { recursive: true });
+        await writeFile(temp, JSON.stringify(serializable), "utf8");
+        await rename(temp, this.file);
+      } catch (error) {
+        this.dirty = true;
+        throw error;
+      }
     });
     return this.saveChain;
   }
