@@ -130,14 +130,15 @@ function perceiveWorld() {
 
   const hostile =
     bot.nearestEntity(entity => {
-      if (!entity?.mobType) return false
+      const mobName = entity?.displayName
+      if (!mobName) return false
 
       return [
         'Zombie',
         'Skeleton',
         'Spider',
         'Creeper'
-      ].includes(entity.mobType)
+      ].includes(mobName)
     })
 
   return {
@@ -147,7 +148,7 @@ function perceiveWorld() {
     hostile:
       hostile
         ? {
-            type: hostile.mobType,
+            type: hostile.displayName,
             distance:
               bot.entity.position.distanceTo(
                 hostile.position
@@ -207,7 +208,12 @@ async function reasonAndAct() {
 async function escapeThreat() {
   const hostile =
     bot.nearestEntity(
-      e => e?.mobType
+      e => [
+        'Zombie',
+        'Skeleton',
+        'Spider',
+        'Creeper'
+      ].includes(e?.displayName)
     )
 
   if (!hostile) return
