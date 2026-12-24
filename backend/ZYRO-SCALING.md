@@ -86,7 +86,7 @@ The squad blackboard is a shared structured state, not a bot-to-bot chat room. E
 
 - Same-process bots share one in-memory `SquadMind`.
 - For separate worker processes, run `node src/hypermind-server.js` as a dedicated coordinator and set the same `HYPERMIND_URL` and `HYPERMIND_TOKEN` on every worker.
-- The hub only accepts authenticated JSON observations. Stale records expire; payloads are bounded.
+- The hub only accepts authenticated JSON observations and completion requests. Stale records expire; payloads are bounded. It also owns the one global OpenRouter gateway: set OPENROUTER_API_KEY on the HyperMind host, configure HYPERMIND_URL and HYPERMIND_TOKEN on every worker, and leave worker API keys blank. Model requests from all workers are then cached, deduplicated, serialized (one concurrent request) and capped by the hub's shared daily/per-minute budget. Worker `/` status reports `brokered: true`; the HyperMind `/health` endpoint reports global model use, queue and active request counts.
 - Use the same `ZYRO_SQUAD_ID` on workers that belong to the same squad. By default it is derived from the Minecraft host and port.
 - The shared board is a common world model, not a central controller that overrides each bot's local pathfinder. It is the base for future task assignment and coordinated formations.
 
