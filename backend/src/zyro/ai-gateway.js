@@ -19,7 +19,7 @@ export class AIGateway {
     this.perMinuteLimit = Math.max(1, Math.min(18, perMinuteLimit));
     this.concurrency = Math.max(1, concurrency);
     this.cacheTtlMs = cacheTtlMs;
-    this.timeoutMs = timeoutMs;
+    this.timeoutMs = timeoutMs;\n    this.queueMax = queueMax;\n    this.cacheMax = cacheMax;
     this.cache = new Map();
     this.inFlight = new Map();
     this.queue = [];
@@ -50,9 +50,9 @@ export class AIGateway {
   async complete({ key, system, user, maxTokens = 180, temperature = 0.25 }) {
     if (!this.apiKey || !key) return null;
     const cacheKey = key + ":" + simpleHash(system + "\n" + user);
-    const cached = this.cache.get(cacheKey);
+    for (const [key, entry] of this.cache) {\n      if (entry.expires <= Date.now()) this.cache.delete(key);\n    }\n    const cached = this.cache.get(cacheKey);
     if (cached && cached.expires > Date.now()) return cached.value;
-    if (this.inFlight.has(cacheKey)) return this.inFlight.get(cacheKey);
+    if (this.inFlight.has(cacheKey)) return this.inFlight.get(cacheKey);\n    if (this.queue.length >= this.queueMax) return null;
 
     const task = new Promise((resolve) => {
       this.queue.push({ resolve, cacheKey, system, user, maxTokens, temperature });
@@ -61,7 +61,7 @@ export class AIGateway {
     this.inFlight.set(cacheKey, task);
     const value = await task;
     this.inFlight.delete(cacheKey);
-    if (value) this.cache.set(cacheKey, { value, expires: Date.now() + this.cacheTtlMs });
+    if (value) {\n      this.cache.set(cacheKey, { value, expires: Date.now() + this.cacheTtlMs });\n      while (this.cache.size > this.cacheMax) this.cache.delete(this.cache.keys().next().value);\n    }
     return value;
   }
 
