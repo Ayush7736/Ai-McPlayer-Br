@@ -173,8 +173,8 @@ function checkProgress() {
     lastProgressAt = Date.now();
     return;
   }
-  const moving = Boolean(bot.pathfinder?.isMoving?.());
-  if (moving && Date.now() - lastProgressAt > 10_000) {
+  const needsProgress = currentMode === "roam" || currentMode.startsWith("escape:");
+  if (needsProgress && Date.now() - lastProgressAt > 10_000) {
     brain.learnFromMistake(learningState(perceiveWorld(), "navigation"), currentAction, 0.8);
     bot.pathfinder.setGoal(null);
     setMode("idle", "stuck-recovery");
