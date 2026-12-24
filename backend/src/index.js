@@ -232,7 +232,7 @@ function recoverFromStuck() {
 
   if (recoveryTimeout) clearTimeout(recoveryTimeout);
   recoveryTimeout = setTimeout(() => {
-    if (currentMode === "recovery-waypoint" || currentMode === "recovering") {
+    if (lastRecoveryDecision) {
       neural.learn(-0.7, lastRecoveryDecision);
       lastRecoveryDecision = null;
       const latestTarget = getOwnerTarget();
@@ -354,13 +354,13 @@ function attachEvents(client) {
 
   client.on("goal_reached", () => {
     if (bot !== client) return;
-    if (currentMode === "recovery-waypoint") {
-      neural.learn(0.8, lastRecoveryDecision);
+    if (lastRecoveryDecision) {
+      neural.learn(currentMode === "recovery-waypoint" ? 0.8 : 0.45, lastRecoveryDecision);
       lastRecoveryDecision = null;
       if (recoveryTimeout) clearTimeout(recoveryTimeout);
       const target = getOwnerTarget();
       if (target) setGoal(new goals.GoalFollow(target.entity, 3), "follow:" + target.username, "follow", true, true);
-      else currentMode = "idle";
+      else if (currentMode === "recovery-waypoint") currentMode = "idle";
     } else if (currentMode === "roam" || currentMode === "recovery-roam") {
       roamTarget = null;
       currentMode = "idle";
