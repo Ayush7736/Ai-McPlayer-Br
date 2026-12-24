@@ -119,8 +119,10 @@ function setMode(mode, action) {
 }
 
 function setGoal(goal, mode, action, dynamic = false) {
-  if (!dynamic && currentMode === mode) return;
+  if (currentMode === mode) return;
   bot.pathfinder.setGoal(goal, dynamic);
+  lastProgressAt = Date.now();
+  if (bot.entity) lastPosition = bot.entity.position.clone();
   setMode(mode, action);
 }
 
