@@ -4,7 +4,7 @@
  * multiple worker processes.
  */
 export class SquadMind {
-  constructor({ ttlMs = 30_000, maxMembers = 512 } = {}) {
+  constructor({ ttlMs = 30_000, maxMembers = 2048 } = {}) {
     this.ttlMs = Math.max(5_000, ttlMs);
     this.maxMembers = Math.max(8, maxMembers);
     this.members = new Map();
@@ -28,15 +28,26 @@ export class SquadMind {
     return merged;
   }
 
-  snapshot({ squadId, excludeBotId, limit = 64 } = {}) {
+  snapshot({ squadId, excludeBotId, workerId, centers, radius = 96, limit = 64 } = {}) {
     this.#prune();
-    const members = [...this.members.values()]
-      .filter((member) =>
-        (!squadId || member.squadId === squadId) &&
-        (!excludeBotId || member.botId !== excludeBotId)
-      )
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, Math.max(1, Math.min(128, limit)));
+    let members = [...this.members.values()].filter((member) =>
+      (!squadId || member.squadId === squadId) &&
+      (!excludeBotId || member.botId !== excludeBotId) &&
+      (!workerId || member.workerId === workerId)
+    );
+    if (Array.isArray(centers) && centers.length) {
+      const radiusSquared = Math.max(16, Math.min(512, radius)) ** 2;
+      members = members.filter((member) => member.position && centers.some((center) =>
+        center &&
+        (!center.squadId || center.squadId === member.squadId) &&
+        center.dimension === member.position.dimension &&
+        ((member.position.x - finite(center.x)) ** 2 +
+          (member.position.y - finite(center.y)) ** 2 +
+          (member.position.z - finite(center.z)) ** 2) <= radiusSquared
+      ));
+    }
+    members.sort((a, b) => b.updatedAt - a.updatedAt);
+    members = members.slice(0, Math.max(1, Math.min(512, limit)));
     return { members, memberCount: members.length, generatedAt: Date.now() };
   }
 
@@ -87,6 +98,13 @@ function normalizeObservation(value) {
       ? {
           type: text(value.threat.type, "unknown", 40),
           distance: clamp(finite(value.threat.distance, 0), 0, 128),
+          position: value.threat.position && typeof value.threat.position === "object"
+            ? {
+                x: finite(value.threat.position.x),
+                y: finite(value.threat.position.y),
+                z: finite(value.threat.position.z),
+              }
+            : null,
         }
       : null,
   };
@@ -137,8 +155,7 @@ export class HyperMindClient {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 4000);
     try {
-      const local = this.mind.snapshot({ limit: 128 }).members
-        .filter((member) => member.workerId === this.workerId);
+      const local = this.mind.snapshot({ workerId: this.workerId, limit: 128 }).members;
       const headers = {
         Authorization: "Bearer " + this.token,
         "Content-Type": "application/json",
@@ -150,8 +167,17 @@ export class HyperMindClient {
         signal: controller.signal,
       });
       if (!push.ok) throw new Error("HyperMind publish returned HTTP " + push.status);
+      const centers = local.filter((member) => member.position).map((member) => ({
+        squadId: member.squadId,
+        x: member.position.x,
+        y: member.position.y,
+        z: member.position.z,
+        dimension: member.position.dimension,
+      }));
       const pull = await fetch(this.url + "/v1/snapshot", {
-        headers: { Authorization: "Bearer " + this.token },
+        method: "POST",
+        headers,
+        body: JSON.stringify({ centers, radius: Number(process.env.HYPERMIND_NEAR_RADIUS || 96) }),
         signal: controller.signal,
       });
       if (!pull.ok) throw new Error("HyperMind snapshot returned HTTP " + pull.status);
