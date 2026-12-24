@@ -468,6 +468,7 @@ function createBotRuntime(config) {
       id: config.id,
       username: config.username,
       role: config.role,
+      chatEnabled: config.chatEnabled,
       connected: Boolean(bot?.entity),
       health: bot?.health ?? null,
       food: bot?.food ?? null,
