@@ -44,6 +44,8 @@ let lastProgressAt = 0;
 let lastRecoveryAt = 0;
 let lastRecoveryDecision = null;
 let recoveryTimeout = null;
+let recoveryActiveUntil = 0;
+let openRouterAuthFailed = false;
 let shuttingDown = false;
 let lastAuthAt = 0;
 
@@ -152,6 +154,12 @@ async function generateAIReply(username, message) {
     });
     return completion.choices?.[0]?.message?.content?.trim() || "mhm";
   } catch (error) {
+    const status = error?.status || error?.response?.status;
+    if (status === 401) {
+      openRouterAuthFailed = true;
+      console.error("[ZYRO] OpenRouter rejected OPENROUTER_API_KEY (401). Replace the key in Render environment variables.");
+      return "my chat connection needs its API key fixed";
+    }
     console.error("[ZYRO] Chat model error:", error.message);
     return "brain lag";
   }
@@ -222,6 +230,7 @@ function candidateAround(target) {
 function recoverFromStuck() {
   if (!bot?.entity || !movementReady || Date.now() - lastRecoveryAt < 9000) return;
   lastRecoveryAt = Date.now();
+  recoveryActiveUntil = Date.now() + 7000;
 
   const target = getOwnerTarget();
   const state = worldState();
@@ -272,6 +281,7 @@ function recoverFromStuck() {
     if (lastRecoveryDecision) {
       neural.learn(-0.7, lastRecoveryDecision);
       lastRecoveryDecision = null;
+      recoveryActiveUntil = 0;
       const latestTarget = getOwnerTarget();
       if (latestTarget) {
         setGoal(new goals.GoalFollow(latestTarget.entity, 3), "follow:" + latestTarget.username, "follow", true, true);
@@ -285,6 +295,7 @@ function recoverFromStuck() {
 function checkStuck() {
   if (!bot?.entity || !movementReady) return;
   const now = Date.now();
+  if (now < recoveryActiveUntil) return;
   const position = bot.entity.position;
   if (!lastPosition || position.distanceTo(lastPosition) > 0.2) {
     lastPosition = position.clone();
@@ -292,8 +303,11 @@ function checkStuck() {
     return;
   }
   const following = currentMode.startsWith("follow:");
+  const target = following ? getOwnerTarget() : null;
+  const followNeedsMovement = Boolean(target && distance(bot.entity, target.entity) > 4.5);
   const moving = bot.pathfinder?.isMoving?.();
-  if ((moving || following || currentMode === "recovery-waypoint") &&
+  const recoveryNeedsMovement = currentMode === "recovery-waypoint";
+  if ((moving || followNeedsMovement || recoveryNeedsMovement) &&
       now - lastProgressAt > 4500) {
     recoverFromStuck();
     lastProgressAt = now;
@@ -303,6 +317,10 @@ function checkStuck() {
 function think() {
   if (!bot?.entity || !movementReady) return;
   checkStuck();
+
+  // Let a recovery waypoint finish; otherwise the normal follow goal overwrites it
+  // on the next one-second AI tick and the bot never gets out of the trap.
+  if (currentMode === "recovery-waypoint" && Date.now() < recoveryActiveUntil) return;
 
   const world = worldState();
   const hostile = findHostile();
@@ -476,6 +494,7 @@ app.get("/", (_req, res) => {
     reconnectAttempts,
     reconnectDelayMs,
     neuralPolicy: neural.getStats(),
+    chatAI: openRouterAuthFailed ? "auth-error" : (openai ? "configured" : "disabled"),
   });
 });
 
