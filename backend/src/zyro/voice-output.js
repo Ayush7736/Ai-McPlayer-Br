@@ -11,10 +11,15 @@ export class VoiceOutput {
     ttsModel = process.env.ZYRO_TTS_MODEL || "kokoro",
     bridgeUrl = process.env.ZYRO_VOICE_BRIDGE_URL || "http://127.0.0.1:8765",
     bridgeToken = process.env.ZYRO_VOICE_BRIDGE_TOKEN || "",
+    brokerUrl = process.env.HYPERMIND_URL,
+    brokerToken = process.env.HYPERMIND_TOKEN,
     timeoutMs = Number(process.env.ZYRO_TTS_TIMEOUT_MS || 20_000),
     queueMax = 16,
   } = {}) {
-    this.enabled = enabled && Boolean(bridgeToken);
+    this.brokerUrl = String(brokerUrl || "").replace(/\/$/, "");
+    this.brokerToken = brokerToken || "";
+    this.enabled = enabled && Boolean(bridgeToken || (this.brokerUrl && this.brokerToken));
+    this.brokered = Boolean(this.brokerUrl && this.brokerToken);
     this.mode = ["text", "voice", "both"].includes(mode) ? mode : "both";
     this.ttsUrl = ttsUrl;
     this.ttsModel = ttsModel;
@@ -37,6 +42,11 @@ export class VoiceOutput {
   async speak({ botUsername, text, voice = "af_bella" }) {
     const input = String(text || "").trim().slice(0, 260);
     if (!this.enabled || !input || !botUsername) return false;
+    if (this.brokered) return this.#speakThroughBroker({
+      botUsername: String(botUsername).slice(0, 32),
+      text: input,
+      voice,
+    });
     if (this.queue.length >= this.queueMax) {
       this.dropped++;
       return false;
@@ -45,6 +55,31 @@ export class VoiceOutput {
       this.queue.push({ botUsername: String(botUsername).slice(0, 32), input, voice, resolve });
       void this.#drain();
     });
+  }
+
+  async #speakThroughBroker(item) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs + 5000);
+    try {
+      const response = await fetch(this.brokerUrl + "/v1/speak", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: "Bearer " + this.brokerToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(item),
+      });
+      if (!response.ok) return false;
+      const payload = await response.json();
+      return payload.ok === true;
+    } catch (error) {
+      this.lastError = String(error?.message || error).slice(0, 180);
+      this.failed++;
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   async #drain() {
@@ -110,6 +145,7 @@ export class VoiceOutput {
   getStats() {
     return {
       enabled: this.enabled,
+      brokered: this.brokered,
       mode: this.mode,
       spoken: this.spoken,
       failed: this.failed,
