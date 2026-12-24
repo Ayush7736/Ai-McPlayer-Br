@@ -52,7 +52,7 @@ export class AdaptiveBrain {
 
   async save() {
     if (!this.dirty) return;
-    this.saveChain = this.saveChain.then(async () => {
+    this.saveChain = this.saveChain.catch(() => {}).then(async () => {
       // Snapshot and clear dirty before awaiting I/O. New outcomes recorded
       // during the write set dirty again and will be included in the next save.
       const serializable = Object.fromEntries([...this.table].map(([state, actions]) =>
