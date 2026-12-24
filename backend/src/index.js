@@ -5,6 +5,9 @@ import mineflayer from "mineflayer";
 import pkg from "mineflayer-pathfinder";
 import minecraftData from "minecraft-data";
 import { AIGateway, AdaptiveBrain, HumanizedMovement } from "./zyro/index.js";
+import { SquadMind, HyperMindClient } from "./zyro/squad-mind.js";
+import { resolvePersonality, buildPersonalityPrompt } from "./zyro/personality.js";
+import { VoiceOutput } from "./zyro/voice-output.js";
 
 dotenv.config();
 
@@ -44,6 +47,9 @@ function readBotConfigs() {
       owner: item.owner || DEFAULT_OWNER,
       profilesFolder: item.profilesFolder || process.env.MC_PROFILES_FOLDER,
       chatEnabled: item.chatEnabled === true || (item.chatEnabled !== false && index === 0),
+      personality: item.personality || process.env.BOT_PERSONALITY || "",
+      voice: item.voice || "",
+      squadId: item.squadId || process.env.ZYRO_SQUAD_ID || ((item.host || process.env.MC_HOST) + ":" + Number(item.port || process.env.MC_PORT || 25565)),
       });
     });
   }
@@ -60,6 +66,9 @@ function readBotConfigs() {
     owner: DEFAULT_OWNER,
     profilesFolder: process.env.MC_PROFILES_FOLDER,
     chatEnabled: true,
+    personality: process.env.BOT_PERSONALITY || "",
+    voice: process.env.BOT_VOICE || "",
+    squadId: process.env.ZYRO_SQUAD_ID || (process.env.MC_HOST + ":" + Number(process.env.MC_PORT || 25565)),
   }];
 }
 
@@ -93,10 +102,17 @@ const brain = await new AdaptiveBrain({
   exploration: Number(process.env.LEARNING_EXPLORATION || 0.08),
 }).load();
 
+const squadMind = new SquadMind({ ttlMs: Number(process.env.HYPERMIND_TTL_MS || 30_000) });
+const hyperMind = new HyperMindClient({ mind: squadMind });
+hyperMind.start();
+const voiceOutput = new VoiceOutput();
+const workerId = process.env.WORKER_ID || String(process.pid);
+
 const runtimes = [];
 let shuttingDown = false;
 
 function createBotRuntime(config) {
+  const personality = resolvePersonality(config.role, config.personality);
   let bot;
   let movementReady = false;
   let naturalMovement;
@@ -120,9 +136,15 @@ function createBotRuntime(config) {
   ]);
 
   function safeChat(message) {
-    try {
-      if (bot?.entity) bot.chat(String(message).slice(0, 180));
-    } catch {}
+    const text = String(message).trim().slice(0, 180);
+    if (!text || !bot?.entity) return;
+    const sendText = () => { try { bot.chat(text); } catch {} };
+    const mode = voiceOutput.mode;
+    if (!voiceOutput.isEnabled() || mode === "text" || mode === "both") sendText();
+    if (voiceOutput.isEnabled() && mode !== "text") {
+      void voiceOutput.speak({ botUsername: config.username, text, voice: config.voice || personality.voice })
+        .then((spoken) => { if (!spoken && mode === "voice") sendText(); });
+    }
   }
 
   function distanceTo(entity) {
@@ -252,6 +274,20 @@ function createBotRuntime(config) {
   function runLocalDecision() {
     if (!bot?.entity || !movementReady) return;
     const world = perceiveWorld();
+    const position = bot.entity.position;
+    squadMind.observe({
+      workerId,
+      squadId: config.squadId,
+      botId: config.id,
+      username: bot.username,
+      role: config.role,
+      personality: personality.id,
+      position: { x: position.x, y: position.y, z: position.z, dimension: bot.game?.dimension || "unknown" },
+      health: world.health,
+      food: world.food,
+      mode: currentMode,
+      threat: world.hostile,
+    });
     const hostile = findNearestHostile();
     if (hostile && distanceTo(hostile) < 6) {
       escapeThreat(hostile, world);
@@ -293,10 +329,13 @@ function createBotRuntime(config) {
   async function generateAIReply(username, message) {
     const response = await aiGateway.complete({
       key: "companion-chat:" + config.id + ":" + username.toLowerCase() + ":" + message.trim().toLowerCase(),
-      system: "You are " + (config.username || BOT_NAME) +
-        ", a Minecraft companion. Reply like a concise, natural player in chat. " +
-        "Keep replies short and context-aware. Never claim to have performed an action you did not perform.",
-      user: JSON.stringify({ player: username, message, world: perceiveWorld() }),
+      system: buildPersonalityPrompt(config.username || BOT_NAME, config.role, personality),
+      user: JSON.stringify({
+        player: username,
+        message,
+        world: perceiveWorld(),
+        squad: squadMind.snapshot({ squadId: config.squadId, excludeBotId: config.id, limit: 8 }).members,
+      }),
       maxTokens: 90,
       temperature: 0.65,
     });
@@ -513,6 +552,8 @@ app.get("/", (_req, res) => {
     maxBotsPerWorker: MAX_BOTS_PER_WORKER,
     ai: aiGateway.getStats(),
     learning: { states: brain.table.size, enabled: true },
+    hyperMind: { ...hyperMind.getStats(), squad: squadMind.getStats() },
+    voice: voiceOutput.getStats(),
   });
 });
 const server = app.listen(PORT, () => console.log("[ZYRO] worker status server listening on", PORT));
@@ -534,6 +575,7 @@ async function shutdown(signal) {
   shuttingDown = true;
   console.log("[ZYRO] shutting down:", signal);
   clearInterval(saveTimer);
+  hyperMind.close();
   for (const runtime of runtimes) runtime.stop();
   try { await brain.save(); } catch (error) {
     console.error("[ZYRO] final save failed:", error.message);
