@@ -28,7 +28,11 @@ function readBotConfigs() {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       throw new Error("BOT_CONFIGS_JSON must be a non-empty array.");
     }
-    return parsed.map((item, index) => ({
+    return parsed.map((item, index) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        throw new Error("Each BOT_CONFIGS_JSON entry must be an object.");
+      }
+      return ({
       id: String(item.id || "bot-" + (index + 1)),
       host: item.host || process.env.MC_HOST,
       port: Number(item.port || process.env.MC_PORT || 25565),
@@ -40,7 +44,8 @@ function readBotConfigs() {
       owner: item.owner || DEFAULT_OWNER,
       profilesFolder: item.profilesFolder || process.env.MC_PROFILES_FOLDER,
       chatEnabled: item.chatEnabled === true || (item.chatEnabled !== false && index === 0),
-    }));
+      });
+    });
   }
 
   return [{
