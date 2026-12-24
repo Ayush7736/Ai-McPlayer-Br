@@ -2,6 +2,7 @@ import express from "express";
 import { timingSafeEqual } from "node:crypto";
 import { SquadMind } from "./zyro/squad-mind.js";
 import { AIGateway } from "./zyro/ai-gateway.js";
+import { VoiceOutput } from "./zyro/voice-output.js";
 
 const PORT = Number(process.env.HYPERMIND_PORT || 3100);
 const HOST = process.env.HYPERMIND_HOST || "0.0.0.0";
@@ -16,6 +17,7 @@ const mind = new SquadMind({
 });
 // This is the one global model gateway for every worker connected to this hub.
 const aiGateway = new AIGateway({ brokerUrl: "", brokerToken: "" });
+const voiceOutput = new VoiceOutput({ brokerUrl: "", brokerToken: "" });
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "128kb" }));
@@ -36,6 +38,7 @@ app.get("/health", (_req, res) => res.json({
   status: "online",
   ...mind.getStats(),
   ai: aiGateway.getStats(),
+  voice: voiceOutput.getStats(),
 }));
 
 app.post("/v1/observations", (req, res) => {
@@ -58,6 +61,19 @@ app.post("/v1/snapshot", (req, res) => {
     observations: mind.snapshot({ centers, radius, limit: 128 }).members,
     ...mind.getStats(),
   });
+});
+
+app.post("/v1/speak", async (req, res) => {
+  const body = req.body || {};
+  if (
+    typeof body.botUsername !== "string" || body.botUsername.length > 32 ||
+    typeof body.text !== "string" || body.text.length > 260 ||
+    typeof body.voice !== "string" || body.voice.length > 40
+  ) {
+    return res.status(400).json({ error: "invalid speech payload" });
+  }
+  const ok = await voiceOutput.speak(body);
+  res.json({ ok, voice: voiceOutput.getStats() });
 });
 
 app.post("/v1/complete", async (req, res) => {
