@@ -1,0 +1,6 @@
+# Use a long random secret and set the same value as ZYRO_VOICE_BRIDGE_TOKEN in the backend.
+token: "CHANGE_ME_TO_A_RANDOM_SECRET_AT_LEAST_24_CHARACTERS"
+# Keep loopback unless the backend reaches this host over a private network or secured reverse proxy.
+bind-address: "127.0.0.1"
+port: 8765
+voice-distance: 32
