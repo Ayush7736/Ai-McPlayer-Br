@@ -157,7 +157,7 @@ function escapeThreat(hostile, world) {
   const distance = action === "retreat" ? 9 : 6;
   const tx = Math.floor(bot.entity.position.x + (dx / length) * distance + (Math.random() - 0.5) * 3);
   const tz = Math.floor(bot.entity.position.z + (dz / length) * distance + (Math.random() - 0.5) * 3);
-  setGoal(new goals.GoalNear(tx, Math.floor(bot.entity.position.y), tz, 2), "escape", action);
+  setGoal(new goals.GoalNear(tx, Math.floor(bot.entity.position.y), tz, 2), "escape:" + (hostile.id ?? hostile.mobType), action);
   const threatKey = hostile.id ? String(hostile.id) : hostile.mobType;
   if (threatKey !== lastThreatKey) {
     lastThreatKey = threatKey;
