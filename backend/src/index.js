@@ -117,6 +117,7 @@ function learningState(world, situation) {
 function setMode(mode, action) {
   currentMode = mode;
   currentAction = action;
+  if (mode === "idle" || mode === "dead") currentLearningState = null;
 }
 
 function setGoal(goal, mode, action, dynamic = false) {
