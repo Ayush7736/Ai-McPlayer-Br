@@ -78,3 +78,47 @@ The GitHub Actions workflow runs JavaScript syntax checks and unit tests when th
 5. Track server MSPT/TPS, CPU, RAM, network, chunk tracking and pathfinding time; tune worker size from measurements.
 
 A 1,000-bot target depends on server capacity, client connection costs, world/chunk tracking and pathfinding load. It cannot be guaranteed by code architecture alone.
+
+
+## Shared HyperMind blackboard
+
+The squad blackboard is a shared structured state, not a bot-to-bot chat room. Each bot periodically publishes its role, personality ID, position, dimension, health, food, current mode and nearest observed hostile. Other bots read that common snapshot. No internal bot-to-bot Minecraft chat messages are emitted.
+
+- Same-process bots share one in-memory `SquadMind`.
+- For separate worker processes, run `node src/hypermind-server.js` as a dedicated coordinator and set the same `HYPERMIND_URL` and `HYPERMIND_TOKEN` on every worker.
+- The hub only accepts authenticated JSON observations. Stale records expire; payloads are bounded.
+- Use the same `ZYRO_SQUAD_ID` on workers that belong to the same squad. By default it is derived from the Minecraft host and port.
+- The shared board is a common world model, not a central controller that overrides each bot's local pathfinder. It is the base for future task assignment and coordinated formations.
+
+### Separate personalities
+
+Each bot can set `personality` and `voice` inside `BOT_CONFIGS_JSON`. Role defaults exist for Vanguard, Bastion, Phantom, Tempest/Poseidon, Seraph, Artificer and companion. These profiles affect language, temperament and default Kokoro voice; the underlying squad state is shared.
+
+### Free local voice output
+
+1. Run Kokoro-FastAPI locally (CPU image): `docker run --rm -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest`.
+2. Build `voice-bridge/` with Gradle and install the jar on a Paper server that also has Simple Voice Chat installed.
+3. Give the bridge a long random token. Keep its bind address on loopback, or expose it only through a private network / authenticated HTTPS reverse proxy.
+4. Set `ZYRO_VOICE_ENABLED=true`, `ZYRO_TTS_URL`, `ZYRO_VOICE_BRIDGE_URL`, `ZYRO_VOICE_BRIDGE_TOKEN` and `ZYRO_VOICE_MODE=voice` (or `both`).
+5. Install Simple Voice Chat on the clients that should hear the bots. The bridge attaches the generated audio to the corresponding server-side bot entity, so its location and configured voice distance determine who hears it.
+
+The TTS model runs locally and does not consume OpenRouter calls. Kokoro output is serialized through one small queue to avoid launching a synthesis request for every bot at once. Voice mode falls back to text chat if speech synthesis or delivery fails.
+
+### Model choice and load budget
+
+Keep `openrouter/free` as the fallback while evaluating models. For a coordinator/chat experiment, `nvidia/nemotron-3.5-lightning:free` is a reasonable A/B candidate: NVIDIA describes the Lightning family as a 30B mixture-of-experts model with about 3B active parameters, built for high-throughput long-running agent workflows. `nvidia/nemotron-3.5-decision-8b:free` is a different type of tool: structured choice / yes-no / rubric scoring, not natural dialogue. Neither one learns from a bot's experience automatically just because it is selected as the model.
+
+Recommended routing:
+- no LLM for movement, food, retreat, navigation or routine survival;
+- local adaptive policy and reusable skill routines for repeated behaviors;
+- one occasional shared planner call for squad-level choices;
+- one short personality-conditioned reply for an actual player interaction;
+- local TTS for speech after text has already been selected.
+
+Do not fan one event out to every bot as a separate model request. The gateway remains shared per worker; the HyperMind hub can become the single planner endpoint in a later step. Worker-local API budgets are still not a global quota unless the gateway itself is centralized.
+
+### Behavioral learning research direction
+
+Apple OpenELM is a small language-model family, not a pretrained Minecraft survival policy. For natural Minecraft behavior, evaluate MineRL/BASALT human demonstrations and MineDojo's Minecraft task corpus; train or distill a compact observation-to-action policy offline, then run that policy locally. Voyager is useful as a complementary skill-library idea: store tested multi-step routines and retrieve them instead of asking an LLM to rediscover them every time. The current adaptive learner remains a lightweight online action-value table, not a neural-network trainer.
+
+This branch adds the blackboard, role personalities and voice bridge foundation. It does not yet implement centralized squad task allocation, cross-worker persistent long-term memory, neural-policy training, or a benchmarked large-fleet deployment.
