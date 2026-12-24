@@ -12,10 +12,10 @@ const { pathfinder, Movements, goals } = pkg;
 const PORT = Number(process.env.PORT || 3000);
 const BOT_NAME = process.env.BOT_NAME || "Liyro74";
 const DEFAULT_OWNER = process.env.OWNER_USERNAME || "MrZyro74";
-const MAX_BOTS_PER_WORKER = Math.max(1, Math.min(32, Number(process.env.MAX_BOTS_PER_WORKER || 12)));
-const CONNECT_STAGGER_MS = Math.max(250, Number(process.env.BOT_CONNECT_STAGGER_MS || 1500));
-const MAIN_LOOP_MS = Math.max(1000, Number(process.env.BOT_THINK_INTERVAL_MS || 2500));
-const AI_CHAT_COOLDOWN_MS = Math.max(1000, Number(process.env.AI_CHAT_COOLDOWN_MS || 12000));
+const MAX_BOTS_PER_WORKER = Math.max(1, Math.min(32, Number(process.env.MAX_BOTS_PER_WORKER) || 12));
+const CONNECT_STAGGER_MS = Math.max(250, Number(process.env.BOT_CONNECT_STAGGER_MS) || 1500);
+const MAIN_LOOP_MS = Math.max(1000, Number(process.env.BOT_THINK_INTERVAL_MS) || 2500);
+const AI_CHAT_COOLDOWN_MS = Math.max(1000, Number(process.env.AI_CHAT_COOLDOWN_MS) || 12000);
 
 function readBotConfigs() {
   if (process.env.BOT_CONFIGS_JSON) {
@@ -281,6 +281,10 @@ function createBotRuntime(config) {
   function onSpawn() {
     console.log("[ZYRO]", config.id, "spawned as", bot.username, "version", bot.version);
     reconnectAttempts = 0;
+    currentMode = "idle";
+    currentAction = "idle";
+    currentLearningState = null;
+    roamTarget = null;
     const movements = new Movements(bot, minecraftData(bot.version));
     movements.canDig = false;
     movements.allowParkour = true;
