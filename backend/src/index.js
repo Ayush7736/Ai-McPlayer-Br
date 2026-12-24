@@ -24,7 +24,7 @@ if (!USERNAME) throw new Error("MC_USERNAME or BOT_NAME is required.");
 // One gateway per worker process. Never create one per bot.
 const aiGateway = new AIGateway();
 const brain = await new AdaptiveBrain({
-  file: process.env.LEARNING_FILE || "data/zyro-learning.json",
+  file: process.env.LEARNING_FILE || `data/zyro-learning-${process.env.BOT_ID || process.pid}.json`,
   exploration: Number(process.env.LEARNING_EXPLORATION || 0.08),
 }).load();
 
@@ -295,7 +295,6 @@ bot.on("end", () => {
   if (thinkTimer) clearTimeout(thinkTimer);
 });
 
-const commandCooldowns = new Map();
 bot.on("chat", async (username, message) => {
   if (username === bot.username) return;
   const lower = message.trim().toLowerCase();
