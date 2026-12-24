@@ -1,7 +1,6 @@
 /**
- * Shared OpenRouter gateway. Keep one instance per worker process and route
- * all bot/squad reasoning through it. Never call an LLM from per-tick handlers.
- * Node.js 22+ (native fetch).
+ * Shared OpenRouter gateway. One instance per worker process, never per bot.
+ * Routine movement and survival decisions must not call an LLM.
  */
 export class AIGateway {
   constructor({
@@ -12,6 +11,8 @@ export class AIGateway {
     concurrency = 1,
     cacheTtlMs = 60_000,
     timeoutMs = 12_000,
+    queueMax = 64,
+    cacheMax = 500,
   } = {}) {
     this.apiKey = apiKey;
     this.model = model;
@@ -19,7 +20,9 @@ export class AIGateway {
     this.perMinuteLimit = Math.max(1, Math.min(18, perMinuteLimit));
     this.concurrency = Math.max(1, concurrency);
     this.cacheTtlMs = cacheTtlMs;
-    this.timeoutMs = timeoutMs;\n    this.queueMax = queueMax;\n    this.cacheMax = cacheMax;
+    this.timeoutMs = timeoutMs;
+    this.queueMax = queueMax;
+    this.cacheMax = cacheMax;
     this.cache = new Map();
     this.inFlight = new Map();
     this.queue = [];
@@ -49,10 +52,14 @@ export class AIGateway {
 
   async complete({ key, system, user, maxTokens = 180, temperature = 0.25 }) {
     if (!this.apiKey || !key) return null;
-    const cacheKey = key + ":" + simpleHash(system + "\n" + user);
-    for (const [key, entry] of this.cache) {\n      if (entry.expires <= Date.now()) this.cache.delete(key);\n    }\n    const cached = this.cache.get(cacheKey);
-    if (cached && cached.expires > Date.now()) return cached.value;
-    if (this.inFlight.has(cacheKey)) return this.inFlight.get(cacheKey);\n    if (this.queue.length >= this.queueMax) return null;
+    const cacheKey = key + ":" + simpleHash(system + "|" + user);
+    for (const [entryKey, entry] of this.cache) {
+      if (entry.expires <= Date.now()) this.cache.delete(entryKey);
+    }
+    const cached = this.cache.get(cacheKey);
+    if (cached) return cached.value;
+    if (this.inFlight.has(cacheKey)) return this.inFlight.get(cacheKey);
+    if (this.queue.length >= this.queueMax) return null;
 
     const task = new Promise((resolve) => {
       this.queue.push({ resolve, cacheKey, system, user, maxTokens, temperature });
@@ -61,25 +68,34 @@ export class AIGateway {
     this.inFlight.set(cacheKey, task);
     const value = await task;
     this.inFlight.delete(cacheKey);
-    if (value) {\n      this.cache.set(cacheKey, { value, expires: Date.now() + this.cacheTtlMs });\n      while (this.cache.size > this.cacheMax) this.cache.delete(this.cache.keys().next().value);\n    }
+    if (value) {
+      this.cache.set(cacheKey, { value, expires: Date.now() + this.cacheTtlMs });
+      while (this.cache.size > this.cacheMax) {
+        this.cache.delete(this.cache.keys().next().value);
+      }
+    }
     return value;
   }
 
   #rollDay() {
     const day = new Date().toISOString().slice(0, 10);
-    if (day !== this.day) { this.day = day; this.dailyCount = 0; }
+    if (day !== this.day) {
+      this.day = day;
+      this.dailyCount = 0;
+    }
   }
 
   #rollMinute() {
     const cutoff = Date.now() - 60_000;
-    this.minuteWindow = this.minuteWindow.filter((t) => t > cutoff);
+    this.minuteWindow = this.minuteWindow.filter((time) => time > cutoff);
   }
 
   #drain() {
     while (this.active < this.concurrency && this.queue.length) {
       this.#rollDay();
       this.#rollMinute();
-      if (Date.now() < this.cooldownUntil || this.dailyCount >= this.dailyLimit ||
+      if (Date.now() < this.cooldownUntil ||
+          this.dailyCount >= this.dailyLimit ||
           this.minuteWindow.length >= this.perMinuteLimit) {
         const pending = this.queue.splice(0);
         for (const item of pending) item.resolve(null);
@@ -104,14 +120,17 @@ export class AIGateway {
         method: "POST",
         signal: controller.signal,
         headers: {
-          Authorization: `Bearer ${this.apiKey}`,
+          Authorization: "Bearer " + this.apiKey,
           "Content-Type": "application/json",
           "HTTP-Referer": process.env.OPENROUTER_SITE_URL || "https://github.com/Ayush7736/Ai-McPlayer-Br",
           "X-Title": "ZYRO Minecraft Bot Framework",
         },
         body: JSON.stringify({
           model: this.model,
-          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
           max_tokens: maxTokens,
           temperature,
         }),
@@ -138,12 +157,15 @@ export class AIGateway {
 
   #backoff() {
     this.failures++;
-    this.cooldownUntil = Date.now() + Math.min(120_000, 1000 * (2 ** Math.min(7, this.failures)));
+    this.cooldownUntil = Date.now() +
+      Math.min(120_000, 1000 * (2 ** Math.min(7, this.failures)));
   }
 }
 
 function simpleHash(value) {
   let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  for (let i = 0; i < value.length; i++) {
+    hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  }
   return (hash >>> 0).toString(36);
 }
