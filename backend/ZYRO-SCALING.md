@@ -1,80 +1,69 @@
 # ZYRO scalable + adaptive bot framework
 
-This branch adds a modular foundation under `backend/src/zyro/`. It is deliberately separate from the current bot bootstrap so existing behaviour is not silently replaced.
+This branch wires a first adaptive runtime into the existing Mineflayer companion backend. It is a foundation for a larger fleet architecture, not a claim that 1,000 connections are already supported.
 
-## Design for large fleets
+## Runtime architecture
 
-**Do not create one LLM agent per bot.** Mineflayer movement, perception and routine decisions remain local. Group bots into squads (suggested 8–16 bots); a squad leader receives objectives and shares compact state. The LLM is only consulted for exceptional/high-level decisions, never for every tick or every bot.
+- **Local control:** perception, pathfinding, follow, roaming, threat retreat and stuck recovery run locally. No LLM request is made by the movement/control loop.
+- **Learning:** each worker records outcomes and adjusts action values locally. Learning state is saved periodically and on shutdown.
+- **AI gateway:** one shared OpenRouter gateway per Node worker handles chat reasoning with caching, in-flight deduplication, a bounded queue, request timeout, cooldown, and minute/day request budgets.
+- **Natural movement:** a separate helper adds small look variations and non-constant sprinting. Pathfinder still handles navigation.
 
-Recommended process layout:
+The current `backend/src/index.js` still creates **one Minecraft bot per Node process**. Do not launch 1,000 copies on a small host. The next fleet phase must introduce bounded multi-bot workers or a supervisor with measured worker sizing, squad messaging, backpressure, reconnect budgets and shared storage.
 
-- Fleet manager: assigns bot IDs, roles, squad membership and reconnect budgets.
-- Worker process: owns a bounded number of Mineflayer connections and local controllers.
-- Squad coordinator: broadcasts compact objective/state messages.
-- Local bot loop: deterministic survival/pathfinding/combat policy.
-- Shared AI gateway: queues, deduplicates, caches and rate-limits high-level reasoning.
+## OpenRouter configuration
 
-A single process is not a credible 1,000-connection target. Scale workers horizontally and load-test connection counts in stages. Server tick rate, network, chunk tracking and pathfinding CPU are likely to become bottlenecks before LLM inference.
-
-## OpenRouter usage
-
-Set:
+Copy `.env.example` and set:
 
 ```env
 OPENROUTER_API_KEY=...
 OPENROUTER_MODEL=openrouter/free
 AI_DAILY_LIMIT=35
 AI_PER_MINUTE_LIMIT=12
+AI_CHAT_COOLDOWN_MS=12000
 ```
 
-Create **one** `AIGateway` per worker and inject it into squad leaders. The default 35/day is intentionally below OpenRouter's published free-model cap of 50/day for accounts below the higher allowance. Free-model availability and provider capacity can vary. A returned `null` means the bot must continue with local policy.
+The gateway defaults to 35 daily calls and 12 calls per minute, with one concurrent request. Free-model availability and provider capacity vary; `openrouter/free` is a router over available free models, not a promise of a particular model or uptime. If the gateway is unavailable or the quota is exhausted, chat falls back to a short local response. Routine bot behaviour continues without the API key.
 
-The gateway includes in-flight deduplication, short TTL caching, a serial queue, minute/day caps, request timeout and cooldown after rate-limit/provider failures. For multiple worker processes, these limits are process-local: use a single gateway service or shared Redis/DB quota if workers share one OpenRouter key. Never expose the key to Minecraft clients.
+Limits are **per process**, not global across several deployed workers. If multiple workers share one OpenRouter key, place the gateway behind one service or use a shared Redis/database quota before increasing worker count. Keep the API key on the backend only.
 
 ## Adaptive learning
 
-`AdaptiveBrain` is a local contextual action-value learner. It stores a compact state (role, situation, health/food bands, nearby threats, terrain), chooses among permitted actions, and updates values from outcomes. Record a negative reward for avoidable falls, getting stuck, losing a target, or entering a dangerous situation; reward safe navigation, successful objective completion and efficient resource use.
+`AdaptiveBrain` is a lightweight contextual action-value learner, not a model fine-tuner. It learns which permitted action tends to work for a compact state made from role, situation, health/food bands, nearby threats and terrain.
 
-This is not a foundation model training itself. It is online policy adaptation with a small persistent memory. Keep safety constraints outside the learner: it may rank valid actions but must never invent or bypass server rules.
+The runtime currently:
+- penalises the action active when the bot takes damage;
+- penalises navigation actions when movement remains stuck;
+- rewards reaching a pathfinding goal;
+- chooses between retreat/evade options using the learned values.
 
-## Natural movement
+Learning files are isolated by worker ID/process ID by default. That prevents concurrent workers overwriting one shared JSON file, but it also means learning is not yet shared across a squad. Shared squad memory is a future storage-layer task.
 
-`HumanizedMovement` adds varied look corrections and non-constant sprint decisions while leaving route planning to Mineflayer Pathfinder. Integrate it once per bot after bot creation:
+## Movement realism
 
-```js
-import { HumanizedMovement } from "./zyro/index.js";
-const naturalMovement = new HumanizedMovement(bot);
-naturalMovement.start();
-bot.once("end", () => naturalMovement.stop());
+`HumanizedMovement` introduces bounded variation in head-look corrections and sprint decisions. The main loop uses jittered scheduling and avoids repeatedly resetting an unchanged path goal. This is not a full human-client simulator and should not be described as anti-cheat evasion. Only use it where bot automation is allowed.
+
+## Authentication
+
+Set `MC_AUTH=microsoft` for an authenticated Microsoft account. Set `MC_AUTH=offline` only when connecting to an offline-mode server you own or are authorised to use. Offline mode does not authenticate a real Microsoft account and must not be used to impersonate players or bypass server controls. `MC_PASSWORD` is only for a server's own /login or /register plugin prompt; it is not the Microsoft password.
+
+## Tests
+
+From `backend/`:
+
+```bash
+npm test
 ```
 
-This is a starting layer, not a human-client emulator. Tune it against the server version and disable any behaviour disallowed by the server.
+The GitHub Actions workflow also runs JavaScript syntax checks and the unit tests on backend changes.
 
-## Integration example
+## Remaining work before a 1,000-bot deployment
 
-```js
-import { AIGateway, AdaptiveBrain } from "./zyro/index.js";
+1. Refactor the one-bot bootstrap into a reusable bot runtime factory.
+2. Implement bounded workers hosting a measured number of bots each.
+3. Add squad coordinators and compact shared world-state messages.
+4. Move learning and global OpenRouter quotas to shared storage/services.
+5. Add reconnect backoff, connection staggering, memory/CPU telemetry and graceful worker draining.
+6. Benchmark at 1, 5, 10, 25, 50, 100 and upward on an authorised test server, tracking MSPT/TPS, CPU, RAM, network and pathfinding time.
 
-const aiGateway = new AIGateway(); // one per worker, not one per bot
-const brain = await new AdaptiveBrain().load();
-
-// In a squad-level event handler, not a 50ms/3s per-bot loop:
-const suggestion = await aiGateway.complete({
-  key: "squad-1:objective:fortify",
-  system: "Choose one valid high-level squad objective. Return only the objective ID.",
-  user: JSON.stringify({ squad: 1, situation: "under pressure", options: ["hold", "retreat", "regroup"] }),
-  maxTokens: 24,
-});
-const action = brain.chooseAction(
-  { role: "vanguard", situation: "under-pressure", health: 15, food: 18, nearbyThreats: 2 },
-  ["hold", "retreat", "regroup"]
-);
-// Validate any LLM suggestion against the same allow-list before execution.
-```
-
-## Current status / limitations
-
-- These modules are added but **not yet wired into the existing backend entrypoint**.
-- Fleet orchestration, squad messaging, reconnect/backpressure management and shared cross-process quotas remain the next integration phase.
-- Validate Mineflayer API compatibility and run unit/integration tests before deployment.
-- Test only on servers you own or are authorised to automate.
+A 1,000-bot target depends on server capacity, client connection costs, world/chunk tracking and pathfinding load. It cannot be guaranteed by code architecture alone.
