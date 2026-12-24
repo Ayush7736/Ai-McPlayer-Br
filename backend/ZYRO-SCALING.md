@@ -71,11 +71,11 @@ The GitHub Actions workflow runs JavaScript syntax checks and unit tests when th
 
 ## Remaining work before a production 1,000-bot fleet
 
-1. Add squad coordinators and compact shared world-state messages between workers.
-2. Add a global OpenRouter quota service and cross-worker shared learning store.
-3. Add fleet-level supervisor/health monitoring, worker draining and deployment orchestration.
-4. Add load tests at 1, 5, 10, 25, 50, 100 and upward on an authorised test server.
-5. Track server MSPT/TPS, CPU, RAM, network, chunk tracking and pathfinding time; tune worker size from measurements.
+1. Add full squad-level task allocation, formation planning and command arbitration. The shared blackboard and basic injured-ally rally are implemented; a strategic planner is not.
+2. Add persistent cross-worker long-term memory and a shared learning store. Current observations are TTL-based, and the adaptive learner is worker-local.
+3. Add fleet supervision, health monitoring, worker draining and deployment orchestration.
+4. Run staged load tests on an authorised server, then benchmark CPU, RAM, network, chunk tracking, pathfinding cost and server MSPT/TPS before increasing fleet size.
+
 
 A 1,000-bot target depends on server capacity, client connection costs, world/chunk tracking and pathfinding load. It cannot be guaranteed by code architecture alone.
 
@@ -111,7 +111,7 @@ Keep `openrouter/free` as the fallback while evaluating models. For a coordinato
 Recommended routing:
 - no LLM for movement, food, retreat, navigation or routine survival;
 - local adaptive policy and reusable skill routines for repeated behaviors;
-- one occasional shared planner call for squad-level choices;
+- no LLM for routine control; occasional calls are reserved for player chat until a shared strategic planner is implemented;
 - one short personality-conditioned reply for an actual player interaction;
 - local TTS for speech after text has already been selected.
 
