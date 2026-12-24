@@ -125,11 +125,12 @@ function inject (bot, wrap) {
   async function clearInventory () {
     // Use bot.chat for /give (server console /give doesn't send inventory
     // update packets on 1.21.9+). Use server console for /clear.
-    bot.chat('/give @a stone 1')
-    await onceWithCleanup(bot.inventory, 'updateSlot', {
+    const stoneReceived = onceWithCleanup(bot.inventory, 'updateSlot', {
       timeout: 10000,
       checkCondition: (slot, oldItem, newItem) => newItem?.name === 'stone'
     })
+    bot.chat('/give @a stone 1')
+    await stoneReceived
     const clearMsg = onceWithCleanup(bot, 'message', {
       timeout: 10000,
       checkCondition: msg => msg.translate === 'commands.clear.success.single' || msg.translate === 'commands.clear.success'
