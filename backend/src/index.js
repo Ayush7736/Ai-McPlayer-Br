@@ -43,8 +43,8 @@ let shuttingDown = false;
 let lastAuthAt = 0;
 
 const HOSTILES = new Set([
-  "Zombie", "Skeleton", "Spider", "Creeper", "Witch",
-  "Pillager", "Vindicator", "Drowned", "Husk", "Stray",
+  "zombie", "skeleton", "spider", "creeper", "witch",
+  "pillager", "vindicator", "drowned", "husk", "stray",
 ]);
 
 function connectMinecraftIPv4(client) {
@@ -103,8 +103,16 @@ function getOwnerTarget() {
   return null;
 }
 
+function blockAt(x, y, z) {
+  if (!bot?.entity) return null;
+  const origin = bot.entity.position;
+  return bot.blockAt(origin.offset(x - origin.x, y - origin.y, z - origin.z));
+}
+
 function findHostile() {
-  return bot?.nearestEntity((entity) => HOSTILES.has(entity?.displayName || entity?.name)) || null;
+  return bot?.nearestEntity((entity) =>
+    HOSTILES.has(String(entity?.name || entity?.displayName || "").toLowerCase())
+  ) || null;
 }
 
 function worldState() {
@@ -137,9 +145,9 @@ function chooseRoamTarget() {
     const x = Math.floor(origin.x + Math.cos(angle) * radius);
     const z = Math.floor(origin.z + Math.sin(angle) * radius);
     const y = Math.floor(origin.y);
-    const support = bot.blockAt({ x, y: y - 1, z });
-    const feet = bot.blockAt({ x, y, z });
-    const head = bot.blockAt({ x, y: y + 1, z });
+    const support = blockAt(x, y - 1, z);
+    const feet = blockAt(x, y, z);
+    const head = blockAt(x, y + 1, z);
     if (support && support.boundingBox !== "empty" &&
         feet?.boundingBox === "empty" && head?.boundingBox === "empty") {
       return { x, y, z };
@@ -170,9 +178,9 @@ function candidateAround(target) {
   ];
   const candidates = offsets.map(([dx, dz]) => {
     const point = { x: baseX + dx, y: baseY, z: baseZ + dz };
-    const support = bot.blockAt({ x: point.x, y: point.y - 1, z: point.z });
-    const feet = bot.blockAt(point);
-    const head = bot.blockAt({ x: point.x, y: point.y + 1, z: point.z });
+    const support = blockAt(point.x, point.y - 1, point.z);
+    const feet = blockAt(point.x, point.y, point.z);
+    const head = blockAt(point.x, point.y + 1, point.z);
     return support && support.boundingBox !== "empty" &&
       feet?.boundingBox === "empty" && head?.boundingBox === "empty"
       ? { ...point, distance: bot.entity.position.distanceTo(point) }
