@@ -31,7 +31,7 @@ export class HumanizedMovement {
         const moving = Boolean(this.bot.pathfinder?.isMoving?.());
         const health = this.bot.health ?? 20;
         const safe = health > 8 && (this.bot.food ?? 20) > 6;
-        this.bot.setControlState("sprint", moving && safe && Math.random() < 0.62);
+        try { this.bot.setControlState("sprint", moving && safe && Math.random() < 0.62); } catch {}
         this.lastSprintDecision = now;
       }
       this.timer = setTimeout(tick, randomBetween(this.minPauseMs, this.maxPauseMs));
