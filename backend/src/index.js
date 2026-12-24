@@ -48,7 +48,7 @@ function connectMinecraftIPv4(client) {
       const records = await dns.resolveSrv(`_minecraft._tcp.${MC_HOST}`)
       if (records.length) {
         records.sort((a, b) => a.priority - b.priority)
-        target = records[0].name.replace(/\\.$/, '')
+        target = records[0].name.replace(/\.$/, '')
         port = records[0].port
         console.log(`[MC] SRV record: ${target}:${port}`)
       } else {
