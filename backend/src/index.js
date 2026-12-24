@@ -266,7 +266,9 @@ function createBotRuntime(config) {
       lastProgressAt = Date.now();
       return;
     }
-    const needsProgress = currentMode === "roam" || currentMode.startsWith("escape:");
+    const needsProgress = currentMode === "roam" ||
+      currentMode.startsWith("escape:") ||
+      currentMode.startsWith("assist-ally:");
     if (needsProgress && Date.now() - lastProgressAt > 10_000) {
       brain.learnFromMistake(
         currentLearningState || learningState(perceiveWorld(), "navigation"),
