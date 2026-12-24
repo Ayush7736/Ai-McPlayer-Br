@@ -69,7 +69,7 @@ if (botConfigs.length > MAX_BOTS_PER_WORKER) {
 const botIds = new Set();
 const botUsernames = new Set();
 for (const config of botConfigs) {
-  if (!config.host || !config.username) {
+  if (typeof config.host !== "string" || !config.host.trim() || typeof config.username !== "string" || !config.username.trim()) {
     throw new Error("Each bot config requires host and username (bot id: " + config.id + ").");
   }
   if (botIds.has(config.id)) throw new Error("Duplicate bot id: " + config.id);
