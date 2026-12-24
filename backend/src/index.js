@@ -46,7 +46,8 @@ function readBotConfigs() {
       role: item.role || process.env.BOT_ROLE || "companion",
       owner: item.owner || DEFAULT_OWNER,
       profilesFolder: item.profilesFolder || process.env.MC_PROFILES_FOLDER,
-      chatEnabled: item.chatEnabled === true || (item.chatEnabled !== false && index === 0),
+      chatEnabled: item.chatEnabled === true ||
+        (item.chatEnabled !== false && index === 0 && process.env.BOT_CHAT_RESPONDER === "true"),
       personality: item.personality || process.env.BOT_PERSONALITY || "",
       voice: item.voice || "",
       squadId: item.squadId || process.env.ZYRO_SQUAD_ID || ((item.host || process.env.MC_HOST) + ":" + Number(item.port || process.env.MC_PORT || 25565)),
