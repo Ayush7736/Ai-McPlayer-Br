@@ -172,7 +172,15 @@ function createBotRuntime(config) {
       health: bot.health ?? 20,
       food: bot.food ?? 20,
       nearbyPlayers,
-      hostile: hostile ? { type: hostile.mobType, distance: distanceTo(hostile) } : null,
+      hostile: hostile ? {
+        type: hostile.mobType,
+        distance: distanceTo(hostile),
+        position: {
+          x: hostile.position.x,
+          y: hostile.position.y,
+          z: hostile.position.z,
+        },
+      } : null,
     };
   }
 
@@ -294,6 +302,44 @@ function createBotRuntime(config) {
       return;
     }
     lastThreatKey = "";
+
+    // The shared blackboard gives support roles a common rescue signal without bot-to-bot chat.
+    const role = String(config.role || "companion").toLowerCase();
+    if (["seraph", "vanguard", "companion", "bastion"].includes(role) && world.health > 6) {
+      const dimension = bot.game?.dimension || "unknown";
+      const criticalAlly = squadMind.snapshot({
+        squadId: config.squadId,
+        excludeBotId: config.id,
+        limit: 128,
+      }).members
+        .filter((member) =>
+          member.position &&
+          member.position.dimension === dimension &&
+          member.health <= 8 &&
+          member.mode !== "dead"
+        )
+        .map((member) => ({
+          member,
+          distance: position.distanceTo({
+            x: member.position.x,
+            y: member.position.y,
+            z: member.position.z,
+          }),
+        }))
+        .filter((entry) => entry.distance > 4 && entry.distance <= 32)
+        .sort((a, b) => a.member.health - b.member.health || a.distance - b.distance)[0];
+
+      if (criticalAlly) {
+        const ally = criticalAlly.member;
+        setGoal(
+          new goals.GoalNear(ally.position.x, ally.position.y, ally.position.z, 3),
+          "assist-ally:" + ally.botId,
+          "rally-to-ally",
+          true
+        );
+        return;
+      }
+    }
 
     if (manualFollowUsername) {
       const manualTarget = bot.players[manualFollowUsername];
