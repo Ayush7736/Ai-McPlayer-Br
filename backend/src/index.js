@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import mineflayer from "mineflayer";
+import OpenAI from "openai";
 import pkg from "mineflayer-pathfinder";
 import minecraftData from "minecraft-data";
 import dns from "node:dns/promises";
@@ -19,6 +20,10 @@ const MC_PORT = Number(process.env.MC_PORT || 25565);
 const MC_VERSION = process.env.MC_VERSION || false;
 const MC_PASSWORD = process.env.MC_PASSWORD || "";
 const LEARNING_FILE = process.env.LEARNING_FILE || "data/zyro-neural-policy.json";
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || "";
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "liquid/lfm-2.5-1.2b-instruct:free";
+const openai = OPENROUTER_API_KEY ? new OpenAI({ apiKey: OPENROUTER_API_KEY, baseURL: "https://openrouter.ai/api/v1" }) : null;
+const chatCooldowns = new Map();
 
 const app = express();
 app.use(cors());
@@ -126,6 +131,30 @@ function worldState() {
       type: hostile.displayName || hostile.name,
     } : null,
   };
+}
+
+async function generateAIReply(username, message) {
+  if (!openai) return "my chat brain is offline right now";
+  try {
+    const completion = await openai.chat.completions.create({
+      model: OPENROUTER_MODEL,
+      max_tokens: 90,
+      messages: [
+        {
+          role: "system",
+          content: "You are ZYRO, a friendly Minecraft companion. Speak naturally, stay concise, and never claim to be a human. You can follow, explore, and react to the world."
+        },
+        {
+          role: "user",
+          content: JSON.stringify({ player: username, message, world: worldState() })
+        }
+      ]
+    });
+    return completion.choices?.[0]?.message?.content?.trim() || "mhm";
+  } catch (error) {
+    console.error("[ZYRO] Chat model error:", error.message);
+    return "brain lag";
+  }
 }
 
 function setGoal(goal, mode, action, dynamic = false, force = false) {
@@ -357,6 +386,12 @@ function attachEvents(client) {
       if (!item) return safeChat("I don't have that");
       try { await client.tossStack(item); safeChat("dropped " + item.name); }
       catch { safeChat("couldn't drop that"); }
+    } else {
+      if (!openai || !message.trim() || message.length > 240) return;
+      const last = chatCooldowns.get(username) || 0;
+      if (Date.now() - last < 12000) return;
+      chatCooldowns.set(username, Date.now());
+      safeChat(await generateAIReply(username, message));
     }
   });
 
