@@ -62,6 +62,7 @@ let naturalMovement;
 let roamTarget = null;
 let currentMode = "idle";
 let currentAction = "idle";
+let currentLearningState = null;
 let lastPosition = null;
 let lastProgressAt = Date.now();
 let lastAIChatAt = new Map();
@@ -124,6 +125,8 @@ function setGoal(goal, mode, action, dynamic = false) {
   lastProgressAt = Date.now();
   if (bot.entity) lastPosition = bot.entity.position.clone();
   setMode(mode, action);
+  const situation = mode.startsWith("escape:") ? "close-threat" : mode === "roam" ? "navigation" : "following";
+  currentLearningState = learningState(perceiveWorld(), situation);
 }
 
 function randomRoamTarget() {
@@ -177,7 +180,7 @@ function checkProgress() {
   }
   const needsProgress = currentMode === "roam" || currentMode.startsWith("escape:");
   if (needsProgress && Date.now() - lastProgressAt > 10_000) {
-    brain.learnFromMistake(learningState(perceiveWorld(), "navigation"), currentAction, 0.8);
+    brain.learnFromMistake(currentLearningState || learningState(perceiveWorld(), "navigation"), currentAction, 0.8);
     bot.pathfinder.setGoal(null);
     setMode("idle", "stuck-recovery");
     roamTarget = null;
@@ -272,18 +275,18 @@ bot.on("messagestr", (message) => {
 bot.on("entityHurt", (entity) => {
   if (entity !== bot.entity) return;
   const world = perceiveWorld();
-  brain.learnFromMistake(learningState(world, "taking-damage"), currentAction, 0.65);
+  brain.learnFromMistake(currentLearningState || learningState(world, "taking-damage"), currentAction, 0.65);
   if (Math.random() < 0.3) safeChat("ow");
 });
 
 bot.on("goal_reached", () => {
-  brain.learnFromSuccess(learningState(perceiveWorld(), "navigation"), currentAction, 0.55);
+  brain.learnFromSuccess(currentLearningState || learningState(perceiveWorld(), "navigation"), currentAction, 0.55);
   if (currentMode === "roam") roamTarget = null;
   setMode("idle", "completed");
 });
 
 bot.on("death", () => {
-  brain.learnFromMistake(learningState(perceiveWorld(), "death"), currentAction, 1);
+  brain.learnFromMistake(currentLearningState || learningState(perceiveWorld(), "death"), currentAction, 1);
   setMode("dead", "death");
   setTimeout(() => safeChat("that went badly"), 2500);
 });
