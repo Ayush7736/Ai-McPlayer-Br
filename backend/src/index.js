@@ -39,6 +39,7 @@ function readBotConfigs() {
       role: item.role || process.env.BOT_ROLE || "companion",
       owner: item.owner || DEFAULT_OWNER,
       profilesFolder: item.profilesFolder || process.env.MC_PROFILES_FOLDER,
+      chatEnabled: item.chatEnabled === true || (item.chatEnabled !== false && index === 0),
     }));
   }
 
@@ -53,6 +54,7 @@ function readBotConfigs() {
     role: process.env.BOT_ROLE || "companion",
     owner: DEFAULT_OWNER,
     profilesFolder: process.env.MC_PROFILES_FOLDER,
+    chatEnabled: true,
   }];
 }
 
@@ -417,6 +419,7 @@ function createBotRuntime(config) {
       return;
     }
 
+    if (!config.chatEnabled) return;
     if (!message.trim() || message.length > 240) return;
     const last = lastAIChatAt.get(username) || 0;
     if (Date.now() - last < AI_CHAT_COOLDOWN_MS) return;
