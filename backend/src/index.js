@@ -6,6 +6,8 @@ import OpenAI from 'openai'
 import { v4 as uuidv4 } from 'uuid'
 import pkg from 'mineflayer-pathfinder'
 import minecraftData from 'minecraft-data'
+import dns from 'node:dns/promises'
+import net from 'node:net'
 
 const { pathfinder, Movements, goals } = pkg
 
@@ -29,11 +31,76 @@ const openai = new OpenAI({
   baseURL: 'https://openrouter.ai/api/v1'
 })
 
+const MC_HOST = (process.env.MC_HOST || '').trim()
+const MC_PORT = Number(process.env.MC_PORT || 25565)
+
+// Resolve Minecraft SRV records first, then force IPv4. Render's current
+// network cannot route IPv6, so Node's automatic dual-stack attempt is noisy
+// and can waste the connection timeout on an unusable IPv6 route.
+function connectMinecraftIPv4(client) {
+  ;(async () => {
+    if (!MC_HOST) throw new Error('MC_HOST is missing')
+
+    let target = MC_HOST
+    let port = MC_PORT
+
+    try {
+      const records = await dns.resolveSrv(`_minecraft._tcp.${MC_HOST}`)
+      if (records.length) {
+        records.sort((a, b) => a.priority - b.priority)
+        target = records[0].name.replace(/\\.$/, '')
+        port = records[0].port
+        console.log(`[MC] SRV record: ${target}:${port}`)
+      } else {
+        console.log('[MC] No SRV record; using MC_HOST and MC_PORT')
+      }
+    } catch (error) {
+      console.log(`[MC] SRV lookup unavailable (${error.code || error.message}); using MC_HOST and MC_PORT`)
+    }
+
+    const resolved = await dns.lookup(target, { family: 4 })
+    console.log(`[MC] Connecting via IPv4 to ${target} (${resolved.address}):${port}`)
+
+    const socket = net.createConnection({
+      host: resolved.address,
+      port,
+      family: 4
+    })
+
+    socket.setTimeout(15000)
+    socket.once('connect', () => {
+      socket.setTimeout(0)
+      console.log('[MC] TCP connection established; waiting for Minecraft login')
+    })
+    socket.once('timeout', () => {
+      socket.destroy(new Error(`TCP timeout connecting to ${target}:${port} (${resolved.address})`))
+    })
+
+    client.setSocket(socket)
+  })().catch(error => {
+    console.error('[MC] Connection setup failed:', error)
+    client.emit('error', error)
+  })
+}
+
 const bot = mineflayer.createBot({
-  host: process.env.MC_HOST,
-  port: Number(process.env.MC_PORT),
+  host: MC_HOST,
+  port: MC_PORT,
   username: process.env.MC_USERNAME,
-  version: process.env.MC_VERSION
+  version: process.env.MC_VERSION,
+  connect: connectMinecraftIPv4
+})
+
+bot.on('error', error => {
+  console.error('[MC] Bot error:', error)
+})
+
+bot.on('kicked', reason => {
+  console.error('[MC] Kicked by server:', reason)
+})
+
+bot.on('end', reason => {
+  console.warn('[MC] Connection ended:', reason)
 })
 
 bot.loadPlugin(pathfinder)
