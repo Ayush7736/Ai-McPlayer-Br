@@ -1,0 +1,55 @@
+import express from "express";
+import { timingSafeEqual } from "node:crypto";
+import { SquadMind } from "./zyro/squad-mind.js";
+
+const PORT = Number(process.env.HYPERMIND_PORT || 3100);
+const HOST = process.env.HYPERMIND_HOST || "0.0.0.0";
+const TOKEN = process.env.HYPERMIND_TOKEN || "";
+if (TOKEN.length < 24) {
+  throw new Error("HYPERMIND_TOKEN must be set to a random secret of at least 24 characters.");
+}
+
+const mind = new SquadMind({
+  ttlMs: Number(process.env.HYPERMIND_TTL_MS || 30_000),
+  maxMembers: Number(process.env.HYPERMIND_MAX_MEMBERS || 512),
+});
+const app = express();
+app.disable("x-powered-by");
+app.use(express.json({ limit: "128kb" }));
+
+function authorized(req) {
+  const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const left = Buffer.from(supplied);
+  const right = Buffer.from(TOKEN);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+app.use("/v1", (req, res, next) => {
+  if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
+  next();
+});
+
+app.get("/health", (_req, res) => res.json({ status: "online", ...mind.getStats() }));
+
+app.post("/v1/observations", (req, res) => {
+  const observations = req.body?.observations;
+  if (!Array.isArray(observations) || observations.length > 128) {
+    return res.status(400).json({ error: "observations must be an array with at most 128 entries" });
+  }
+  const accepted = mind.merge(observations);
+  res.json({ accepted, ...mind.getStats() });
+});
+
+app.get("/v1/snapshot", (_req, res) => {
+  res.json({ observations: mind.snapshot({ limit: 512 }).members, ...mind.getStats() });
+});
+
+const server = app.listen(PORT, HOST, () =>
+  console.log("[ZYRO-HYPERMIND] listening on", HOST + ":" + PORT)
+);
+
+function shutdown() {
+  server.close(() => process.exit(0));
+}
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
