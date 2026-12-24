@@ -174,7 +174,7 @@ function createBotRuntime(config) {
     const x = Math.floor(origin.x + Math.cos(angle) * radius);
     const z = Math.floor(origin.z + Math.sin(angle) * radius);
     const y = Math.floor(origin.y);
-    const support = bot.blockAt({ x, y: y - 1, z });
+    const support = bot.blockAt(origin.offset(x - origin.x, y - 1 - origin.y, z - origin.z));
     if (!support || support.boundingBox === "empty") return null;
     return { x, y, z };
   }
