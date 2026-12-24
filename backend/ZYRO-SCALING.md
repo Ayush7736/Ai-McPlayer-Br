@@ -106,7 +106,9 @@ The TTS model runs locally and does not consume OpenRouter calls. Kokoro output 
 
 ### Model choice and load budget
 
-Keep `openrouter/free` as the fallback while evaluating models. For a coordinator/chat experiment, `nvidia/nemotron-3.5-lightning:free` is a reasonable A/B candidate: NVIDIA describes the Lightning family as a 30B mixture-of-experts model with about 3B active parameters, built for high-throughput long-running agent workflows. `nvidia/nemotron-3.5-decision-8b:free` is a different type of tool: structured choice / yes-no / rubric scoring, not natural dialogue. Neither one learns from a bot's experience automatically just because it is selected as the model.
+Keep `openrouter/free` as the fallback while evaluating models. For ordinary player chat, `nvidia/nemotron-3.5-lightning:free` is a sensible A/B candidate: it is a 30B mixture-of-experts model with about 3B active parameters, intended for high-throughput agentic workloads. The current ZYRO gateway uses OpenRouter's `/chat/completions` endpoint, so Lightning is the Nemotron option that fits the existing chat path. 
+
+`nvidia/nemotron-3.5-decision-8b:free` is a separate **Decisions API** model, not a chat model: it returns typed probabilities for yes/no, option selection and rubric scoring through `/api/v1/decisions`. ZYRO does not yet implement that endpoint, so do not set it as `OPENROUTER_MODEL` in the current code; it needs a dedicated decision-client integration first. It could later be useful for occasional structured squad choices. Neither model automatically learns from a bot's experience simply because it is selected.
 
 Recommended routing:
 - no LLM for movement, food, retreat, navigation or routine survival;
