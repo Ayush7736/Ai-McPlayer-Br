@@ -22,7 +22,14 @@ const MC_PASSWORD = process.env.MC_PASSWORD || "";
 const LEARNING_FILE = process.env.LEARNING_FILE || "data/zyro-neural-policy.json";
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || "";
 const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "liquid/lfm-2.5-1.2b-instruct:free";
-const openai = OPENROUTER_API_KEY ? new OpenAI({ apiKey: OPENROUTER_API_KEY, baseURL: "https://openrouter.ai/api/v1" }) : null;
+const OPENROUTER_FALLBACK_MODEL = process.env.OPENROUTER_FALLBACK_MODEL || "";
+const OPENROUTER_TIMEOUT_MS = Math.max(8000, Number(process.env.OPENROUTER_TIMEOUT_MS || 25000));
+const openai = OPENROUTER_API_KEY ? new OpenAI({
+  apiKey: OPENROUTER_API_KEY,
+  baseURL: "https://openrouter.ai/api/v1",
+  timeout: OPENROUTER_TIMEOUT_MS,
+  maxRetries: 1
+}) : null;
 const chatCooldowns = new Map();
 
 const app = express();
@@ -44,6 +51,11 @@ let lastProgressAt = 0;
 let lastRecoveryAt = 0;
 let lastRecoveryDecision = null;
 let recoveryTimeout = null;
+let recoveryActiveUntil = 0;
+let openRouterAuthFailed = false;
+let chatLastError = null;
+let chatLastSuccessAt = null;
+let chatLastModel = null;
 let shuttingDown = false;
 let lastAuthAt = 0;
 
@@ -133,27 +145,87 @@ function worldState() {
   };
 }
 
+async function requestChatCompletion(model, username, message) {
+  const completion = await openai.chat.completions.create({
+    model,
+    max_tokens: 90,
+    messages: [
+      {
+        role: "system",
+        content: "You are ZYRO, a friendly Minecraft companion. Speak naturally, stay concise, and never claim to be a human. You can follow, explore, and react to the world."
+      },
+      {
+        role: "user",
+        content: JSON.stringify({ player: username, message, world: worldState() })
+      }
+    ]
+  });
+  return completion.choices?.[0]?.message?.content?.trim() || "mhm";
+}
+
+function chatFailureReply(error) {
+  const status = error?.status || error?.response?.status;
+  const code = error?.code || "";
+  if (status === 401) return "my chat key was rejected; my owner needs to update it";
+  if (status === 402) return "my chat provider needs credits; I can't answer right now";
+  if (status === 403) return "my chat provider denied this request";
+  if (status === 404) return "my configured chat model isn't available right now";
+  if (status === 429) return "my chat provider is busy; try me again shortly";
+  if (status >= 500 || ["ETIMEDOUT", "ECONNRESET", "ECONNABORTED"].includes(code)) {
+    return "my chat provider is temporarily unavailable; try me again shortly";
+  }
+  return "I couldn't reach my chat service just now";
+}
+
 async function generateAIReply(username, message) {
   if (!openai) return "my chat brain is offline right now";
   try {
-    const completion = await openai.chat.completions.create({
-      model: OPENROUTER_MODEL,
-      max_tokens: 90,
-      messages: [
-        {
-          role: "system",
-          content: "You are ZYRO, a friendly Minecraft companion. Speak naturally, stay concise, and never claim to be a human. You can follow, explore, and react to the world."
-        },
-        {
-          role: "user",
-          content: JSON.stringify({ player: username, message, world: worldState() })
-        }
-      ]
-    });
-    return completion.choices?.[0]?.message?.content?.trim() || "mhm";
+    const reply = await requestChatCompletion(OPENROUTER_MODEL, username, message);
+    openRouterAuthFailed = false;
+    chatLastError = null;
+    chatLastSuccessAt = new Date().toISOString();
+    chatLastModel = OPENROUTER_MODEL;
+    return reply;
   } catch (error) {
-    console.error("[ZYRO] Chat model error:", error.message);
-    return "brain lag";
+    const status = error?.status || error?.response?.status || null;
+    const code = error?.code || null;
+    chatLastError = {
+      status,
+      code,
+      message: String(error?.message || "unknown error").slice(0, 180),
+      at: new Date().toISOString()
+    };
+    openRouterAuthFailed = status === 401;
+    console.error("[ZYRO] Chat request failed:", JSON.stringify(chatLastError));
+
+    const canFallback = OPENROUTER_FALLBACK_MODEL &&
+      OPENROUTER_FALLBACK_MODEL !== OPENROUTER_MODEL &&
+      (status === 429 || status >= 500 || ["ETIMEDOUT", "ECONNRESET", "ECONNABORTED"].includes(code));
+    if (canFallback) {
+      try {
+        const reply = await requestChatCompletion(OPENROUTER_FALLBACK_MODEL, username, message);
+        openRouterAuthFailed = false;
+        chatLastError = null;
+        chatLastSuccessAt = new Date().toISOString();
+        chatLastModel = OPENROUTER_FALLBACK_MODEL;
+        console.log("[ZYRO] Chat fallback succeeded:", OPENROUTER_FALLBACK_MODEL);
+        return reply;
+      } catch (fallbackError) {
+        const fallbackStatus = fallbackError?.status || fallbackError?.response?.status || null;
+        const fallbackCode = fallbackError?.code || null;
+        chatLastError = {
+          status: fallbackStatus,
+          code: fallbackCode,
+          message: String(fallbackError?.message || "unknown fallback error").slice(0, 180),
+          at: new Date().toISOString(),
+          model: OPENROUTER_FALLBACK_MODEL
+        };
+        console.error("[ZYRO] Chat fallback failed:", JSON.stringify(chatLastError));
+        openRouterAuthFailed = fallbackStatus === 401;
+        return chatFailureReply(fallbackError);
+      }
+    }
+    return chatFailureReply(error);
   }
 }
 
@@ -222,6 +294,7 @@ function candidateAround(target) {
 function recoverFromStuck() {
   if (!bot?.entity || !movementReady || Date.now() - lastRecoveryAt < 9000) return;
   lastRecoveryAt = Date.now();
+  recoveryActiveUntil = Date.now() + 7000;
 
   const target = getOwnerTarget();
   const state = worldState();
@@ -272,6 +345,7 @@ function recoverFromStuck() {
     if (lastRecoveryDecision) {
       neural.learn(-0.7, lastRecoveryDecision);
       lastRecoveryDecision = null;
+      recoveryActiveUntil = 0;
       const latestTarget = getOwnerTarget();
       if (latestTarget) {
         setGoal(new goals.GoalFollow(latestTarget.entity, 3), "follow:" + latestTarget.username, "follow", true, true);
@@ -285,6 +359,7 @@ function recoverFromStuck() {
 function checkStuck() {
   if (!bot?.entity || !movementReady) return;
   const now = Date.now();
+  if (now < recoveryActiveUntil) return;
   const position = bot.entity.position;
   if (!lastPosition || position.distanceTo(lastPosition) > 0.2) {
     lastPosition = position.clone();
@@ -292,8 +367,11 @@ function checkStuck() {
     return;
   }
   const following = currentMode.startsWith("follow:");
+  const target = following ? getOwnerTarget() : null;
+  const followNeedsMovement = Boolean(target && distance(bot.entity, target.entity) > 4.5);
   const moving = bot.pathfinder?.isMoving?.();
-  if ((moving || following || currentMode === "recovery-waypoint") &&
+  const recoveryNeedsMovement = currentMode === "recovery-waypoint";
+  if ((moving || followNeedsMovement || recoveryNeedsMovement) &&
       now - lastProgressAt > 4500) {
     recoverFromStuck();
     lastProgressAt = now;
@@ -303,6 +381,10 @@ function checkStuck() {
 function think() {
   if (!bot?.entity || !movementReady) return;
   checkStuck();
+
+  // Let a recovery waypoint finish; otherwise the normal follow goal overwrites it
+  // on the next one-second AI tick and the bot never gets out of the trap.
+  if (currentMode === "recovery-waypoint" && Date.now() < recoveryActiveUntil) return;
 
   const world = worldState();
   const hostile = findHostile();
@@ -476,6 +558,12 @@ app.get("/", (_req, res) => {
     reconnectAttempts,
     reconnectDelayMs,
     neuralPolicy: neural.getStats(),
+    chatAI: openRouterAuthFailed ? "auth-error" : (chatLastError ? "provider-error" : (openai ? "configured" : "disabled")),
+    chatModel: chatLastModel || OPENROUTER_MODEL,
+    chatFallbackConfigured: Boolean(OPENROUTER_FALLBACK_MODEL),
+    chatTimeoutMs: OPENROUTER_TIMEOUT_MS,
+    chatLastError,
+    chatLastSuccessAt,
   });
 });
 

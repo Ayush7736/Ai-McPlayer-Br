@@ -17,6 +17,8 @@ jobs:
       with:
         node-version: 24
     - run: npm i && npm run lint
+    - name: Check ZYRO backend JavaScript syntax
+      run: npm --prefix backend run lint
   
   PrepareSupportedVersions:
     runs-on: ubuntu-latest

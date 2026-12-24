@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "node --check src/index.js && node --check src/zyro/neural-policy.js && node --check test/neural-policy.test.js"
   },
   "dependencies": {
     "openai": "^4.56.0",

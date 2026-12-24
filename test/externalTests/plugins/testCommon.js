@@ -113,9 +113,15 @@ function inject (bot, wrap) {
     const gameModePromise = onceWithCleanup(bot._client, 'game_state_change', {
       timeout,
       checkCondition: (packet) => {
-        // reason is 3 (number) on old versions, 'change_game_mode' (string) on new
-        const isGameModeChange = packet.reason === 3 || packet.reason === 'change_game_mode'
-        return isGameModeChange && Math.floor(packet.gameMode) === modeId
+        // Protocols have used numeric and string reason names across versions.
+        const reason = packet.reason
+        const isGameModeChange = reason === 3 ||
+          (typeof reason === 'string' && /game.?mode/i.test(reason))
+        const packetMode = packet.gameMode ?? packet.gamemode
+        const receivedMode = typeof packetMode === 'string'
+          ? ['survival', 'creative', 'adventure', 'spectator'].indexOf(packetMode.toLowerCase())
+          : Math.floor(packetMode)
+        return isGameModeChange && receivedMode === modeId
       }
     })
     wrap.writeServer(`gamemode ${mode} flatbot\n`)
@@ -125,11 +131,12 @@ function inject (bot, wrap) {
   async function clearInventory () {
     // Use bot.chat for /give (server console /give doesn't send inventory
     // update packets on 1.21.9+). Use server console for /clear.
-    bot.chat('/give @a stone 1')
-    await onceWithCleanup(bot.inventory, 'updateSlot', {
+    const stoneReceived = onceWithCleanup(bot.inventory, 'updateSlot', {
       timeout: 10000,
       checkCondition: (slot, oldItem, newItem) => newItem?.name === 'stone'
     })
+    bot.chat('/give @a stone 1')
+    await stoneReceived
     const clearMsg = onceWithCleanup(bot, 'message', {
       timeout: 10000,
       checkCondition: msg => msg.translate === 'commands.clear.success.single' || msg.translate === 'commands.clear.success'
