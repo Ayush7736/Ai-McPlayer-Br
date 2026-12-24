@@ -104,6 +104,7 @@ function createBotRuntime(config) {
   let currentMode = "idle";
   let currentAction = "idle";
   let currentLearningState = null;
+  let manualFollowUsername = null;
   let lastPosition = null;
   let lastProgressAt = Date.now();
   let lastAIChatAt = new Map();
@@ -258,6 +259,15 @@ function createBotRuntime(config) {
     }
     lastThreatKey = "";
 
+    if (manualFollowUsername) {
+      const manualTarget = bot.players[manualFollowUsername];
+      if (manualTarget?.entity) {
+        setGoal(new goals.GoalFollow(manualTarget.entity, 3), "follow-player:" + manualFollowUsername, "follow", true);
+        return;
+      }
+      manualFollowUsername = null;
+    }
+
     const owner = bot.players[config.owner];
     if (owner?.entity && distanceTo(owner.entity) < 48) {
       setGoal(new goals.GoalFollow(owner.entity, 3), "follow-owner", "follow", true);
@@ -299,6 +309,7 @@ function createBotRuntime(config) {
     currentMode = "idle";
     currentAction = "idle";
     currentLearningState = null;
+    manualFollowUsername = null;
     roamTarget = null;
     const movements = new Movements(bot, minecraftData(bot.version));
     movements.canDig = false;
@@ -397,12 +408,14 @@ function createBotRuntime(config) {
 
     if (lower === "stop") {
       bot.pathfinder.setGoal(null);
+      manualFollowUsername = null;
       setMode("idle", "stop");
       safeChat("okay");
       return;
     }
     if (lower === "follow me") {
       if (!player?.entity) return safeChat("i can't see you");
+      manualFollowUsername = username;
       setGoal(new goals.GoalFollow(player.entity, 3), "follow-player:" + username, "follow", true);
       safeChat("coming");
       return;
