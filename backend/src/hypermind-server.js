@@ -12,7 +12,7 @@ if (TOKEN.length < 24) {
 
 const mind = new SquadMind({
   ttlMs: Number(process.env.HYPERMIND_TTL_MS || 30_000),
-  maxMembers: Number(process.env.HYPERMIND_MAX_MEMBERS || 512),
+  maxMembers: Number(process.env.HYPERMIND_MAX_MEMBERS || 2048),
 });
 // This is the one global model gateway for every worker connected to this hub.
 const aiGateway = new AIGateway({ brokerUrl: "", brokerToken: "" });
@@ -49,6 +49,15 @@ app.post("/v1/observations", (req, res) => {
 
 app.get("/v1/snapshot", (_req, res) => {
   res.json({ observations: mind.snapshot({ limit: 512 }).members, ...mind.getStats() });
+});
+
+app.post("/v1/snapshot", (req, res) => {
+  const centers = Array.isArray(req.body?.centers) ? req.body.centers.slice(0, 32) : [];
+  const radius = Math.max(16, Math.min(512, Number(req.body?.radius) || 96));
+  res.json({
+    observations: mind.snapshot({ centers, radius, limit: 128 }).members,
+    ...mind.getStats(),
+  });
 });
 
 app.post("/v1/complete", async (req, res) => {
