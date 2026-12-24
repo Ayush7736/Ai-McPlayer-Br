@@ -66,10 +66,18 @@ if (botConfigs.length > MAX_BOTS_PER_WORKER) {
     ". Split the fleet across workers."
   );
 }
+const botIds = new Set();
+const botUsernames = new Set();
 for (const config of botConfigs) {
   if (!config.host || !config.username) {
     throw new Error("Each bot config requires host and username (bot id: " + config.id + ").");
   }
+  if (botIds.has(config.id)) throw new Error("Duplicate bot id: " + config.id);
+  if (botUsernames.has(config.username.toLowerCase())) {
+    throw new Error("Duplicate Minecraft username in this worker: " + config.username);
+  }
+  botIds.add(config.id);
+  botUsernames.add(config.username.toLowerCase());
 }
 
 // One shared gateway and one shared role-aware learner per worker process.
