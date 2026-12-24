@@ -40,3 +40,18 @@ test("personality profiles stay separate from the shared tactical mind", () => {
   assert.match(prompt, /speaks softly/);
   assert.match(prompt, /squad blackboard/);
 });
+
+ 
+test("SquadMind spatial snapshots only return nearby same-dimension allies", () => {
+  const mind = new SquadMind({ ttlMs: 5000 });
+  mind.observe({workerId:"w1",squadId:"north",botId:"near",position:{x:10,y:64,z:10,dimension:"overworld"},health:7});
+  mind.observe({workerId:"w2",squadId:"north",botId:"far",position:{x:500,y:64,z:500,dimension:"overworld"},health:20});
+  mind.observe({workerId:"w3",squadId:"north",botId:"nether",position:{x:11,y:64,z:10,dimension:"the_nether"},health:20});
+  const result = mind.snapshot({
+    squadId:"north",
+    centers:[{squadId:"north",x:0,y:64,z:0,dimension:"overworld"}],
+    radius:96,
+    limit:128
+  });
+  assert.deepEqual(result.members.map((member)=>member.botId),["near"]);
+});
