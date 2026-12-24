@@ -70,9 +70,18 @@ export class VoiceOutput {
         },
         body: JSON.stringify(item),
       });
-      if (!response.ok) return false;
+      if (!response.ok) {
+        this.failed++;
+        return false;
+      }
       const payload = await response.json();
-      return payload.ok === true;
+      if (payload.ok === true) {
+        this.spoken++;
+        this.lastError = null;
+        return true;
+      }
+      this.failed++;
+      return false;
     } catch (error) {
       this.lastError = String(error?.message || error).slice(0, 180);
       this.failed++;
