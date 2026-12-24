@@ -1,0 +1,5 @@
+name: ZyroVoiceBridge
+version: 0.1.0
+main: dev.zyro.voicebridge.ZyroVoiceBridgePlugin
+api-version: '1.21'
+depend: [voicechat]
