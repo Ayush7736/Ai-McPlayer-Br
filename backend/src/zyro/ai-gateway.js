@@ -18,7 +18,7 @@ export class AIGateway {
   } = {}) {
     this.apiKey = apiKey;
     this.model = model;
-    this.brokerUrl = String(brokerUrl || "").replace(/\\/$/, "");
+    this.brokerUrl = String(brokerUrl || "").replace(/\/$/, "");
     this.brokerToken = brokerToken || "";
     this.dailyLimit = Math.max(0, Math.min(45, dailyLimit));
     this.perMinuteLimit = Math.max(1, Math.min(18, perMinuteLimit));
