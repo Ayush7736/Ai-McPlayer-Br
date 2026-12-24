@@ -43,7 +43,7 @@ export class HumanizedMovement {
     this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    this.bot.setControlState("sprint", false);
+    try { this.bot.setControlState("sprint", false); } catch {}
   }
 }
 
