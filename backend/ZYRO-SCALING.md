@@ -22,7 +22,7 @@ WORKER_ID=worker-01
 BOT_CONFIGS_JSON=[{"id":"vanguard-01","host":"server.example","port":25565,"username":"account-email","version":"1.21.1","auth":"microsoft","role":"vanguard","owner":"YourPlayerName"},{"id":"seraph-01","host":"server.example","port":25565,"username":"another-account-email","version":"1.21.1","auth":"microsoft","role":"seraph","owner":"YourPlayerName"}]
 ```
 
-Each entry supports `id`, `host`, `port`, `username`, `version`, `auth`, `password`, `role`, `owner` and `profilesFolder`. Do not put Microsoft passwords in this JSON. Use the supported Microsoft device/login flow. For multiple authenticated accounts, ensure each account is legitimately authorised to join the server.
+Each entry supports `id`, `host`, `port`, `username`, `version`, `auth`, `password`, `role`, `owner`, `profilesFolder` and `chatEnabled`. By default only the first bot in a worker answers ordinary chat with the LLM; other bots still receive commands. Set `chatEnabled: true` on another entry only if you deliberately want multiple chat responders. This prevents every bot from generating an answer to every player message. Do not put Microsoft passwords in this JSON. Use the supported Microsoft device/login flow. For multiple authenticated accounts, ensure each account is legitimately authorised to join the server.
 
 The worker rejects a configuration that exceeds `MAX_BOTS_PER_WORKER`. The default cap is conservative; raise it only after measuring CPU, RAM, network and server MSPT. A 1,000-bot deployment at 12 bots per worker would require about 84 workers, before accounting for redundancy and coordination. This is a deployment estimate, not a capacity guarantee.
 
