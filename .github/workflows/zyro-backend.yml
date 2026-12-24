@@ -1,0 +1,29 @@
+name: ZYRO backend checks
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "backend/**"
+      - ".github/workflows/zyro-backend.yml"
+  push:
+    branches: [master]
+    paths:
+      - "backend/**"
+      - ".github/workflows/zyro-backend.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        working-directory: backend
+        run: |
+          find src test -name "*.js" -print0 | xargs -0 -n1 node --check
+      - name: Run unit tests
+        working-directory: backend
+        run: npm test
