@@ -1,3 +1,4 @@
+/* eslint-disable quotes, semi, comma-spacing, space-infix-ops, block-spacing, arrow-spacing, keyword-spacing, semi-spacing */
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 const root=resolve(process.argv[2]||".");
