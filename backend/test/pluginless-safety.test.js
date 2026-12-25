@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { PluginlessWorldSafety, isShulkerBlock, normalizeDimension, resourceBlockNames } from "../src/zyro/pluginless-safety.js";
+const bot={game:{dimension:"overworld"},players:{},entity:{position:{distanceTo:()=>999}},blockAt:()=>({name:"air"})};
+test("normalizes dimensions",()=>{assert.equal(normalizeDimension("the_nether"),"minecraft:the_nether");assert.equal(normalizeDimension("the_end"),"minecraft:the_end");});
+test("resource allow-list excludes arbitrary blocks",()=>{assert.deepEqual(resourceBlockNames("iron_ore"),["iron_ore","deepslate_iron_ore"]);assert.equal(resourceBlockNames("command_block"),null);});
+test("recognizes shulker variants",()=>{assert.equal(isShulkerBlock({name:"shulker_box"}),true);assert.equal(isShulkerBlock({name:"light_blue_shulker_box"}),true);assert.equal(isShulkerBlock({name:"stone"}),false);});
+test("sensitive blocks are never generic resources",()=>{const s=new PluginlessWorldSafety({bot});assert.equal(s.inspect({name:"chest",position:{x:0,y:64,z:0}}).allowed,false);assert.equal(s.inspect({name:"purple_shulker_box",position:{x:0,y:64,z:0}}).allowed,false);});
+test("protected zones override mining hints",()=>{const s=new PluginlessWorldSafety({bot});s.mark("protected",{x:0,y:64,z:0},24);s.mark("mining",{x:0,y:64,z:0},24);assert.equal(s.inspect({name:"stone",position:{x:1,y:64,z:1}}).allowed,false);});
+test("status does not claim authoritative placement history",()=>{const s=new PluginlessWorldSafety({bot});assert.equal(s.getStatus().authoritativePlacementHistory,false);});
