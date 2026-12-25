@@ -20,7 +20,7 @@ rep('  if (!bot?.entity || !movementReady) return;\n  checkStuck();\n','  if (!b
 rep('    neuralPolicy: neural.getStats(),\n','    neuralPolicy: neural.getStats(),\n    worldSafety: worldSafety.getStatus(),\n    safeActionActive: Boolean(safeActions?.active),\n',"status");
 rep('    movementReady = false;\n    currentMode = "offline";\n','    movementReady = false;\n    safeActions?.cancel();\n    safeActions = null;\n    currentMode = "offline";\n',"disconnect cleanup");
 rep('  try { await neural.save(); } catch (error) { console.error("[ZYRO] Save failed:", error.message); }\n','  safeActions?.cancel();\n  try { await neural.save(); } catch (error) { console.error("[ZYRO] Save failed:", error.message); }\n  try { await worldSafety.save(); } catch (error) { console.error("[LIYRO] World safety save failed:", error.message); }\n',"shutdown save");
-await writeFile(indexPath,s,"utf8");
+rep('const saveTimer = setInterval(() => {\n  neural.save().catch((error) => console.error("[ZYRO] Neural save failed:", error.message));\n}, 20000);','const saveTimer = setInterval(() => {\n  neural.save().catch((error) => console.error("[ZYRO] Neural save failed:", error.message));\n  worldSafety.save().catch((error) => console.error("[LIYRO] World safety save failed:", error.message));\n}, 20000);',"periodic safety persistence");\nawait writeFile(indexPath,s,"utf8");
 const pkg=JSON.parse(await readFile(pkgPath,"utf8"));
 pkg.scripts ||= {};
 pkg.scripts.lint='node --check src/index.js && node --check src/zyro/neural-policy.js && node --check src/zyro/command-interpreter.js && node --check src/zyro/pluginless-safety.js && node --check test/neural-policy.test.js';
