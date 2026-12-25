@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 const SENSITIVE = ["shulker_box","chest","barrel","ender_chest","furnace","smoker","hopper","dropper","dispenser","brewing_stand","beacon","spawner","lectern","sign","banner","bed","door","trapdoor","fence_gate","button","lever","pressure_plate","command_block","structure_block","jigsaw","end_portal","end_gateway","respawn_anchor","decorated_pot","crafter","conduit","bell","flower_pot","item_frame","repeater","comparator","observer","piston","tnt","note_block","jukebox","rail","tripwire","sculk_sensor","target","daylight_detector","lightning_rod","ladder","scaffolding","chain","end_rod","torch","lantern","campfire","crafting_table","anvil","enchanting_table","grindstone","stonecutter","loom","cartography_table"];
-const BUILD = ["planks","log","wood","stripped_","stairs","slab","wall","fence","glass","pane","wool","carpet","concrete","terracotta","bricks","masonry","quartz","prismarine","purpur","end_stone_bricks"];
+const BUILD = ["planks","log","wood","stripped_","stairs","slab","wall","fence","glass","pane","wool","carpet","concrete","terracotta","bricks","masonry","quartz","prismarine","purpur","end_stone_bricks","polished_","chiseled_","smooth_","cut_","pillar"];
 const GEOLOGY = new Set(["stone","deepslate","tuff","granite","diorite","andesite","calcite","dripstone_block","pointed_dripstone","gravel","dirt","coarse_dirt","rooted_dirt","clay","sandstone","red_sandstone","blackstone","basalt","netherrack","soul_sand","soul_soil","end_stone"]);
 const RESOURCES = {stone:["stone"],cobblestone:["stone"],deepslate:["deepslate"],coal_ore:["coal_ore","deepslate_coal_ore"],iron_ore:["iron_ore","deepslate_iron_ore"],copper_ore:["copper_ore","deepslate_copper_ore"],gold_ore:["gold_ore","deepslate_gold_ore","nether_gold_ore"],diamond_ore:["diamond_ore","deepslate_diamond_ore"],redstone_ore:["redstone_ore","deepslate_redstone_ore"],lapis_ore:["lapis_ore","deepslate_lapis_ore"],emerald_ore:["emerald_ore","deepslate_emerald_ore"]};
 const SHULKERS = new Set(["shulker_box",...["white","orange","magenta","light_blue","yellow","lime","pink","gray","light_gray","cyan","purple","blue","brown","green","red","black"].map(c=>c+"_shulker_box")]);
@@ -35,8 +35,8 @@ export class PluginlessWorldSafety {
     if((this.activity.get(k)||0)>Date.now())return {allowed:false,reason:"Recent nearby player activity"};
     if(!Object.values(RESOURCES).flat().includes(n))return {allowed:false,reason:"Not an approved resource block"};
     let geo=0,airFaces=0,build=0,utility=0;
-    for(let x=-3;x<=3;x++)for(let y=-2;y<=2;y++)for(let z=-3;z<=3;z++){if(!x&&!y&&!z)continue;const b=this.bot?.blockAt(block.position.offset(x,y,z));if(!b)continue;const q=String(b.name||"");if(GEOLOGY.has(q))geo++;if(Math.abs(x)+Math.abs(y)+Math.abs(z)===1&&air(b))airFaces++;if(SENSITIVE.some(v=>q.includes(v)))utility++;if(BUILD.some(v=>q.includes(v)))build++;}
-    if(utility||build>=2)return {allowed:false,reason:"Nearby build/utility signals"};
+    for(let x=-3;x<=3;x++)for(let y=-2;y<=2;y++)for(let z=-3;z<=3;z++){if(!x&&!y&&!z)continue;const b=this.bot?.blockAt(block.position.offset(x,y,z));if(!b)continue;const q=String(b.name||"");if(GEOLOGY.has(q))geo++;if(q===n){if(x===0)planeX++;if(y===0)planeY++;if(z===0)planeZ++;}if(Math.abs(x)+Math.abs(y)+Math.abs(z)===1&&air(b))airFaces++;if(SENSITIVE.some(v=>q.includes(v)))utility++;if(BUILD.some(v=>q.includes(v)))build++;}
+    if(utility||build>=2||Math.max(planeX,planeY,planeZ)>=7)return {allowed:false,reason:"Nearby build/utility signals or a flat constructed-looking block plane"};
     if(this.inside(block.position,world,this.mining))return {allowed:true,reason:"Owner mining hint; no nearby build signals"};
     return geo>=8&&airFaces>0?{allowed:true,reason:"Natural-looking geological cluster; heuristic only"}:{allowed:false,reason:"Insufficient evidence of natural terrain"};
   }
