@@ -113,14 +113,19 @@ function inject (bot, wrap) {
     const gameModePromise = onceWithCleanup(bot._client, 'game_state_change', {
       timeout,
       checkCondition: (packet) => {
-        // Protocols have used numeric and string reason names across versions.
         const reason = packet.reason
+        const normalizedReason = typeof reason === 'string'
+          ? reason.toLowerCase().replace(/[^a-z]/g, '')
+          : ''
         const isGameModeChange = reason === 3 ||
-          (typeof reason === 'string' && /game.?mode/i.test(reason))
-        const packetMode = packet.gameMode ?? packet.gamemode
+          normalizedReason === 'changegamemode' ||
+          normalizedReason === 'gamemodechange'
+        const packetMode = packet.gameMode ?? packet.gamemode ?? packet.game_mode
         const receivedMode = typeof packetMode === 'string'
-          ? ['survival', 'creative', 'adventure', 'spectator'].indexOf(packetMode.toLowerCase())
-          : Math.floor(packetMode)
+          ? ['survival', 'creative', 'adventure', 'spectator'].indexOf(packetMode.toLowerCase().replace(/^minecraft:/, ''))
+          : Number.isFinite(Number(packetMode))
+            ? (Number(packetMode) & 0b11)
+            : -1
         return isGameModeChange && receivedMode === modeId
       }
     })
