@@ -34,7 +34,7 @@ export class PluginlessWorldSafety {
     if(this.placed.has(k))return {allowed:false,reason:"Placed by Liyro"};
     if((this.activity.get(k)||0)>Date.now())return {allowed:false,reason:"Recent nearby player activity"};
     if(!Object.values(RESOURCES).flat().includes(n))return {allowed:false,reason:"Not an approved resource block"};
-    let geo=0,airFaces=0,build=0,utility=0;
+    let geo=0,airFaces=0,build=0,utility=0,planeX=0,planeY=0,planeZ=0;
     for(let x=-3;x<=3;x++)for(let y=-2;y<=2;y++)for(let z=-3;z<=3;z++){if(!x&&!y&&!z)continue;const b=this.bot?.blockAt(block.position.offset(x,y,z));if(!b)continue;const q=String(b.name||"");if(GEOLOGY.has(q))geo++;if(q===n){if(x===0)planeX++;if(y===0)planeY++;if(z===0)planeZ++;}if(Math.abs(x)+Math.abs(y)+Math.abs(z)===1&&air(b))airFaces++;if(SENSITIVE.some(v=>q.includes(v)))utility++;if(BUILD.some(v=>q.includes(v)))build++;}
     if(utility||build>=2||Math.max(planeX,planeY,planeZ)>=7)return {allowed:false,reason:"Nearby build/utility signals or a flat constructed-looking block plane"};
     if(this.inside(block.position,world,this.mining))return {allowed:true,reason:"Owner mining hint; no nearby build signals"};
