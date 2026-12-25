@@ -23,6 +23,6 @@ rep('  try { await neural.save(); } catch (error) { console.error("[ZYRO] Save f
 rep('const saveTimer = setInterval(() => {\n  neural.save().catch((error) => console.error("[ZYRO] Neural save failed:", error.message));\n}, 20000);','const saveTimer = setInterval(() => {\n  neural.save().catch((error) => console.error("[ZYRO] Neural save failed:", error.message));\n  worldSafety.save().catch((error) => console.error("[LIYRO] World safety save failed:", error.message));\n}, 20000);',"periodic safety persistence");\nawait writeFile(indexPath,s,"utf8");
 const pkg=JSON.parse(await readFile(pkgPath,"utf8"));
 pkg.scripts ||= {};
-pkg.scripts.lint='node --check src/index.js && node --check src/zyro/neural-policy.js && node --check src/zyro/command-interpreter.js && node --check src/zyro/pluginless-safety.js && node --check test/neural-policy.test.js';
+pkg.scripts.lint='node --check src/index.js && node --check src/zyro/neural-policy.js && node --check src/zyro/command-interpreter.js && node --check src/zyro/pluginless-safety.js && node --check test/neural-policy.test.js && node --check test/pluginless-safety.test.js';
 await writeFile(pkgPath,JSON.stringify(pkg,null,2)+"\n","utf8");
 console.log("Pluginless Liyro safe actions integrated. Run npm test and npm run lint in backend.");
