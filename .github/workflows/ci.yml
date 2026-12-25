@@ -36,7 +36,8 @@ jobs:
         node -e "
           const v = require('./lib/version').testedVersions;
           const groups = [];
-          const SIZE = 4;
+          // One Minecraft server per runner avoids four concurrent JVMs competing for CPU/RAM.
+          const SIZE = 1;
           for (let i = 0; i < v.length; i += SIZE) {
             groups.push({ versions: v.slice(i, i + SIZE).join(' ') });
           }
