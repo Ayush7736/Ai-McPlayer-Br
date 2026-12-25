@@ -21,7 +21,7 @@ export class PluginlessWorldSafety {
   constructor({file="data/liyro-world-safety.json",bot=null}={}) { this.file=file;this.bot=bot;this.placed=new Set();this.activity=new Map();this.protected=[];this.mining=[];this.dirty=false;this.chain=Promise.resolve(); }
   async load(){try{const d=JSON.parse(await readFile(this.file,"utf8"));this.protected=Array.isArray(d.protected)?d.protected:[];this.mining=Array.isArray(d.mining)?d.mining:[];this.placed=new Set(Array.isArray(d.placed)?d.placed:[]);}catch(e){if(e.code!=="ENOENT")throw e;}return this;}
   setBot(bot){this.bot=bot;}
-  recordBotPlacement(b){if(b?.position)this.placed.add(key(normalizeDimension(this.bot?.game?.dimension),b.position));}
+  recordBotPlacement(b){if(b?.position){this.placed.add(key(normalizeDimension(this.bot?.game?.dimension),b.position));this.dirty=true;}}
   recordBlockUpdate(oldB,newB){const world=normalizeDimension(this.bot?.game?.dimension);if(oldB?.position&&air(newB)){this.placed.delete(key(world,oldB.position));this.dirty=true;return;}if(!newB?.position||!air(oldB))return;const near=Object.entries(this.bot?.players||{}).some(([n,p])=>n!==this.bot?.username&&p?.entity&&p.entity.position.distanceTo(newB.position)<6);if(near)this.activity.set(key(normalizeDimension(this.bot?.game?.dimension),newB.position),Date.now()+600000);}
   mark(kind,pos,radius=24){const z={world:normalizeDimension(this.bot?.game?.dimension),x:Math.floor(pos.x),y:Math.floor(pos.y),z:Math.floor(pos.z),radius:Math.max(4,Math.min(128,Number(radius)||24))};(kind==="protected"?this.protected:this.mining).push(z);this.dirty=true;return z;}
   inside(pos,world,zones){return zones.some(z=>z.world===world&&(pos.x-z.x)**2+(pos.y-z.y)**2+(pos.z-z.z)**2<=z.radius**2);}
