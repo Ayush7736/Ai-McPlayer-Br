@@ -8,6 +8,8 @@ import minecraftData from "minecraft-data";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { NeuralPolicy } from "./zyro/neural-policy.js";
+import { PluginlessWorldSafety, PluginlessSafeActionExecutor, normalizeDimension } from "./zyro/pluginless-safety.js";
+import { looksLikeActionRequest, interpretOwnerCommand } from "./zyro/command-interpreter.js";
 
 dotenv.config();
 
@@ -37,7 +39,9 @@ app.use(cors());
 app.use(express.json());
 
 const neural = await new NeuralPolicy({ file: LEARNING_FILE }).load();
+const worldSafety = await new PluginlessWorldSafety({ file: process.env.WORLD_SAFETY_FILE || "data/liyro-world-safety.json" }).load();
 let bot = null;
+let safeActions = null;
 let movementReady = false;
 let reconnectTimer = null;
 let reconnectAttempts = 0;
@@ -380,6 +384,11 @@ function checkStuck() {
 
 function think() {
   if (!bot?.entity || !movementReady) return;
+  if (safeActions?.active) {
+    const hostile = findHostile();
+    if (hostile && distance(bot.entity, hostile) < 5) safeActions.cancel();
+    return;
+  }
   checkStuck();
 
   // Let a recovery waypoint finish; otherwise the normal follow goal overwrites it
@@ -415,11 +424,13 @@ function attachEvents(client) {
     reconnectAttempts = 0;
     reconnectDelayMs = 0;
     const movements = new Movements(client, minecraftData(client.version));
-    movements.canDig = false;
+    movements.canDig = false; // Ordinary pathfinding must never break blocks.
     movements.allowParkour = true;
     movements.allowSprinting = true;
     movements.allow1by1towers = false;
     client.pathfinder.setMovements(movements);
+    worldSafety.setBot(client);
+    safeActions = new PluginlessSafeActionExecutor({ bot: client, ownerName: OWNER, safety: worldSafety, goals, notify: (message) => { if (bot === client && client.entity) safeChat(message); } });
     movementReady = true;
     currentMode = "idle";
     currentAction = "spawn";
@@ -427,6 +438,9 @@ function attachEvents(client) {
     lastProgressAt = Date.now();
     safeChat("I'm back.");
   });
+
+  client.on("blockPlaced", (_oldBlock, newBlock) => { if (bot === client) worldSafety.recordBotPlacement(newBlock); });
+  client.on("blockUpdate", (oldBlock, newBlock) => { if (bot === client) worldSafety.recordBlockUpdate(oldBlock, newBlock); });
 
   client.on("messagestr", (message) => {
     if (bot !== client || !MC_PASSWORD) return;
@@ -446,6 +460,7 @@ function attachEvents(client) {
     if (bot !== client || username === client.username) return;
     const lower = String(message).trim().toLowerCase();
     if (lower === "stop") {
+      safeActions?.cancel();
       client.pathfinder.setGoal(null);
       manualFollowUsername = null;
       currentMode = "idle";
@@ -469,7 +484,22 @@ function attachEvents(client) {
       try { await client.tossStack(item); safeChat("dropped " + item.name); }
       catch { safeChat("couldn't drop that"); }
     } else {
-      if (!openai || !message.trim() || message.length > 240) return;
+      if (!message.trim() || message.length > 240) return;
+      if (username.toLowerCase() === OWNER.toLowerCase() && safeActions && looksLikeActionRequest(message)) {
+        const intent = await interpretOwnerCommand({
+          openai, model: OPENROUTER_MODEL, username, message,
+          context: {
+            dimension: normalizeDimension(client.game?.dimension),
+            position: client.entity ? { x: Math.floor(client.entity.position.x), y: Math.floor(client.entity.position.y), z: Math.floor(client.entity.position.z) } : null,
+            health: client.health, food: client.food,
+            inventory: client.inventory.items().slice(0, 36).map((item) => ({ name: item.name, count: item.count }))
+          }
+        });
+        if (intent?.type === "action") { safeChat(await safeActions.execute(intent, username)); return; }
+        if (intent?.type === "clarify") { safeChat(intent.question); return; }
+        if (intent?.type === "chat") { safeChat(intent.reply); return; }
+      }
+      if (!openai) return;
       const last = chatCooldowns.get(username) || 0;
       if (Date.now() - last < 12000) return;
       chatCooldowns.set(username, Date.now());
@@ -511,6 +541,8 @@ function attachEvents(client) {
     if (bot !== client || shuttingDown) return;
     console.warn("[MC] Disconnected:", reason || "connection ended");
     movementReady = false;
+    safeActions?.cancel();
+    safeActions = null;
     currentMode = "offline";
     lastPosition = null;
     try { client.clearControlStates(); } catch {}
@@ -558,6 +590,8 @@ app.get("/", (_req, res) => {
     reconnectAttempts,
     reconnectDelayMs,
     neuralPolicy: neural.getStats(),
+    worldSafety: worldSafety.getStatus(),
+    safeActionActive: Boolean(safeActions?.active),
     chatAI: openRouterAuthFailed ? "auth-error" : (chatLastError ? "provider-error" : (openai ? "configured" : "disabled")),
     chatModel: chatLastModel || OPENROUTER_MODEL,
     chatFallbackConfigured: Boolean(OPENROUTER_FALLBACK_MODEL),
@@ -575,6 +609,7 @@ const thinkTimer = setInterval(() => {
 }, 1000);
 const saveTimer = setInterval(() => {
   neural.save().catch((error) => console.error("[ZYRO] Neural save failed:", error.message));
+  worldSafety.save().catch((error) => console.error("[LIYRO] World safety save failed:", error.message));
 }, 20000);
 thinkTimer.unref?.();
 saveTimer.unref?.();
@@ -587,7 +622,9 @@ async function shutdown(signal) {
   clearInterval(saveTimer);
   if (reconnectTimer) clearTimeout(reconnectTimer);
   if (recoveryTimeout) clearTimeout(recoveryTimeout);
+  safeActions?.cancel();
   try { await neural.save(); } catch (error) { console.error("[ZYRO] Save failed:", error.message); }
+  try { await worldSafety.save(); } catch (error) { console.error("[LIYRO] World safety save failed:", error.message); }
   try { bot?.quit("worker shutdown"); } catch {}
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();
